@@ -813,21 +813,43 @@ export default function Editor({
     }
   };
 
-  const handlePaste = async (e: React.ClipboardEvent) => {
-    if (readonly || preview || !data) return;
-    const files = Array.from(e.clipboardData.files || []);
-    if (files.length > 0) {
-      e.preventDefault();
-      for (const f of files) await handleFileAsNode(f);
-      return;
+  const uploadImageFile = async (file: File): Promise<string | null> => {
+    if (file.size > 10 * 1024 * 1024) {
+      window.alert('파일당 최대 10MB입니다.');
+      return null;
     }
-    const text = e.clipboardData.getData('text/plain');
-    if (text.trim()) {
-      e.preventDefault();
-      if (/^\s*<svg[\s>]/i.test(text)) {
-        addNode('svg', { title: '붙여넣은 SVG', svgCode: sanitizeSvg(text) });
+    try {
+      const asset = await api.uploadAsset(file, workspace.id, docId);
+      return asset.id;
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '이미지 업로드 실패');
+      return null;
+    }
+  };
+
+  // 붙여넣은 파일: 이미지/SVG 노드가 선택돼 있으면 그 노드에 적용하고, 아니면 새 노드로 만든다
+  const applyPastedFiles = async (files: File[]) => {
+    const sel =
+      selectedNodeIds.length === 1
+        ? (latestRef.current?.nodes || []).find((n) => n.id === selectedNodeIds[0])
+        : null;
+    let consumed = false;
+    for (const f of files) {
+      const isSvg = f.type.startsWith('image/svg') || f.name.toLowerCase().endsWith('.svg');
+      if (!consumed && sel && ((isSvg && sel.type === 'svg') || (!isSvg && f.type.startsWith('image/') && sel.type === 'image'))) {
+        if (isSvg) {
+          if (f.size > 10 * 1024 * 1024) {
+            window.alert('파일당 최대 10MB입니다.');
+            continue;
+          }
+          updateNode(sel.id, { svgCode: sanitizeSvg(await f.text()), type: 'svg' });
+        } else {
+          const id = await uploadImageFile(f);
+          if (id) updateNode(sel.id, { assetId: id, type: 'image' });
+        }
+        consumed = true;
       } else {
-        addNode('text', { title: '붙여넣은 텍스트', text: text.slice(0, 500) });
+        await handleFileAsNode(f);
       }
     }
   };
@@ -1722,6 +1744,52 @@ export default function Editor({
     );
   };
 
+  const currentAnim = previewSteps[stepIdx]?.animId;
+  const canEdit = !readonly;
+
+  const updateNode = (id: string, partial: Partial<DiagramNode>) => {
+    updateData(
+      (d) => {
+        const n = d.nodes.find((x) => x.id === id);
+        if (n) Object.assign(n, partial);
+      },
+      { key: `node:${id}` },
+    );
+  };
+
+  // 전역 붙여넣기: 입력 필드가 아닌 곳에서는 이미지/SVG/텍스트를 붙여넣을 수 있다.
+  // 이미지/SVG 노드가 선택돼 있으면 새 노드를 만들지 않고 그 노드에 적용한다.
+  useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      if (preview || readonly) return;
+      const target = e.target as HTMLElement | null;
+      if (target && typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const files = Array.from(e.clipboardData?.files || []);
+      if (files.length > 0) {
+        e.preventDefault();
+        await applyPastedFiles(files);
+        return;
+      }
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (!text.trim()) return;
+      e.preventDefault();
+      const sel =
+        selectedNodeIds.length === 1
+          ? (latestRef.current?.nodes || []).find((n) => n.id === selectedNodeIds[0])
+          : null;
+      if (/^\s*<svg[\s>]/i.test(text)) {
+        const code = sanitizeSvg(text);
+        if (sel?.type === 'svg') updateNode(sel.id, { svgCode: code, type: 'svg' });
+        else addNode('svg', { title: '붙여넣은 SVG', svgCode: code });
+      } else {
+        addNode('text', { title: '붙여넣은 텍스트', text: text.slice(0, 500) });
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, readonly, selectedNodeIds, data]);
+
   if (loadError) {
     return (
       <div className="loading-screen">
@@ -1735,19 +1803,6 @@ export default function Editor({
   if (!data) {
     return <div className="loading-screen">문서를 불러오는 중…</div>;
   }
-
-  const currentAnim = previewSteps[stepIdx]?.animId;
-  const canEdit = !readonly;
-
-  const updateNode = (id: string, partial: Partial<DiagramNode>) => {
-    updateData(
-      (d) => {
-        const n = d.nodes.find((x) => x.id === id);
-        if (n) Object.assign(n, partial);
-      },
-      { key: `node:${id}` },
-    );
-  };
 
   return (
     <div className="editor-root">
@@ -1860,7 +1915,6 @@ export default function Editor({
             backgroundPosition: `${camera.x}px ${camera.y}px`,
             cursor: panMode || spaceDown ? 'grab' : 'default',
           }}
-          onPaste={(e) => void handlePaste(e)}
           onPointerDown={handleCanvasPointerDown}
         >
           {preview && (
@@ -2154,6 +2208,27 @@ export default function Editor({
                       setEditingNodeId(node.id);
                     }
                   }}
+                  onDragOver={(e) => {
+                    if (!preview && !readonly && e.dataTransfer.types.includes('Files')) e.preventDefault();
+                  }}
+                  onDrop={async (e) => {
+                    if (preview || readonly) return;
+                    const f = e.dataTransfer.files?.[0];
+                    if (!f) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const isSvg = f.type.startsWith('image/svg') || f.name.toLowerCase().endsWith('.svg');
+                    if (isSvg && node.type === 'svg') {
+                      if (f.size > 10 * 1024 * 1024) {
+                        window.alert('파일당 최대 10MB입니다.');
+                        return;
+                      }
+                      updateNode(node.id, { svgCode: sanitizeSvg(await f.text()), type: 'svg' });
+                    } else if (!isSvg && f.type.startsWith('image/') && node.type === 'image') {
+                      const id = await uploadImageFile(f);
+                      if (id) updateNode(node.id, { assetId: id, type: 'image' });
+                    }
+                  }}
                 >
                   {editingNodeId === node.id && node.type === 'text' ? (
                     <textarea
@@ -2205,7 +2280,19 @@ export default function Editor({
                   onClick={() => manualStep(stepIdx + 1)}
                   title="다음 단계"
                 >
-                  {travelDir === 'backward' ? '◀' : '▶'}
+                  {(() => {
+                    const mv = data.animations.find((a) => a.id === previewSteps[stepIdx]?.animId)?.moving;
+                    if (mv?.kind === 'image' && mv.assetId) {
+                      return <img src={`/api/assets/${mv.assetId}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />;
+                    }
+                    if (mv?.kind === 'svg' && mv.svgCode) {
+                      return <div className="moving-svg" dangerouslySetInnerHTML={{ __html: sanitizeSvg(mv.svgCode) }} />;
+                    }
+                    if (mv?.kind === 'text' && mv.text) {
+                      return <span className="moving-icon-text">{mv.text}</span>;
+                    }
+                    return travelDir === 'backward' ? '◀' : '▶';
+                  })()}
                 </div>
               )}
           </div>
@@ -2364,6 +2451,14 @@ export default function Editor({
                           type="file"
                           accept="image/*"
                           disabled={readonly}
+                          onPaste={async (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const f = e.clipboardData.files?.[0];
+                            if (!f) return;
+                            const id = await uploadImageFile(f);
+                            if (id) updateNode(selectedNode.id, { assetId: id, type: 'image' });
+                          }}
                           onChange={(e) => {
                             const f = e.target.files?.[0];
                             if (!f) return;
@@ -2372,6 +2467,7 @@ export default function Editor({
                             e.target.value = '';
                           }}
                         />
+                        <p className="desc" style={{ marginTop: 6 }}>또는 이미지 노드를 선택한 뒤 Ctrl+V로 붙여넣으세요.</p>
                       </div>
                     )}
                     {selectedNode.type === 'svg' && (
@@ -2390,6 +2486,17 @@ export default function Editor({
                           accept="image/svg+xml,.svg"
                           disabled={readonly}
                           style={{ marginTop: 9 }}
+                          onPaste={async (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const f = e.clipboardData.files?.[0];
+                            if (!f) return;
+                            if (f.size > 10 * 1024 * 1024) {
+                              window.alert('파일당 최대 10MB입니다.');
+                              return;
+                            }
+                            updateNode(selectedNode.id, { svgCode: sanitizeSvg(await f.text()), type: 'svg' });
+                          }}
                           onChange={(e) => {
                             const f = e.target.files?.[0];
                             if (!f) return;
@@ -2580,19 +2687,33 @@ export default function Editor({
                           />
                         )}
                         {anim.moving.kind === 'image' && (
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={readonly}
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (!f) return;
-                              void api.uploadAsset(f, workspace.id, docId).then((asset) =>
-                                updateAnim(anim.id, (a) => { a.moving.assetId = asset.id; }),
-                              );
-                              e.target.value = '';
-                            }}
-                          />
+                          <div className="anim-image-field">
+                            {anim.moving.assetId && (
+                              <img className="anim-moving-thumb" src={`/api/assets/${anim.moving.assetId}`} alt="이동 이미지" />
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={readonly}
+                              onPaste={async (e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const f = e.clipboardData.files?.[0];
+                                if (!f) return;
+                                const id = await uploadImageFile(f);
+                                if (id) updateAnim(anim.id, (a) => { a.moving.assetId = id; });
+                              }}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                void uploadImageFile(f).then((id) => {
+                                  if (id) updateAnim(anim.id, (a) => { a.moving.assetId = id; });
+                                });
+                                e.target.value = '';
+                              }}
+                            />
+                            <span className="muted" style={{ fontSize: 11 }}>파일 선택 또는 이 필드에 포커스 후 Ctrl+V 붙여넣기</span>
+                          </div>
                         )}
                         {anim.moving.kind === 'svg' && (
                           <textarea
