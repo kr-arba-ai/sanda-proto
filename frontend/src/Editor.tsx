@@ -333,6 +333,9 @@ export default function Editor({
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [loopMode, setLoopMode] = useState<'pingpong' | 'repeat'>('pingpong');
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [comboChecked, setComboChecked] = useState<string[]>([]);
   const [comboMode, setComboMode] = useState<'sequential' | 'concurrent'>('sequential');
   const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -377,6 +380,8 @@ export default function Editor({
   const stepsRef = useRef<PreviewStep[]>([]);
   const iconPosRef = useRef<Pt | null>(null);
   const animTokenRef = useRef(0);
+  const pingDirRef = useRef<1 | -1>(1);
+  const lastDurationRef = useRef(900);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const counterRef = useRef(0);
   const canvasRef = useRef<HTMLElement | null>(null);
@@ -641,7 +646,7 @@ export default function Editor({
     const pos = nextPos();
     const maxZ = data.nodes.reduce((m, n) => Math.max(m, n.z), 0);
     const defaults: Record<NodeType, Partial<DiagramNode>> = {
-      text: { title: '새 텍스트', text: '내용을 입력하세요.', w: 220, h: 112, icon: 'T' },
+      text: { title: '새 텍스트', text: '내용을 입력하세요.', w: 220, h: 96, icon: 'T' },
       image: { title: '이미지', text: '', w: 240, h: 160 },
       svg: {
         title: 'SVG 도형',
@@ -1207,6 +1212,7 @@ export default function Editor({
     const effective = speed * animSpeed;
     const totalDist = polylineLength(travel);
     const duration = Math.max(420, Math.min(1800, (totalDist * 2.8) / Math.max(0.1, effective)));
+    lastDurationRef.current = duration;
     let startedAt: number | null = null;
     const frame = (ts: number) => {
       if (token !== animTokenRef.current) return;
@@ -1247,6 +1253,8 @@ export default function Editor({
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
     setTravelDir(null);
+    pingDirRef.current = 1;
+    setAutoPlay(false);
     stepIdxRef.current = 0;
     setStepIdx(0);
     if (steps[0]) {
@@ -1258,8 +1266,33 @@ export default function Editor({
 
   const exitPreview = () => {
     cancelAnim();
+    setAutoPlay(false);
     setPreview(false);
   };
+
+  // 자동 재생(반복): 왕복(왔다갔다) 또는 처음부터 반복
+  useEffect(() => {
+    if (!preview || !autoPlay || previewSteps.length < 2) return;
+    const timer = window.setTimeout(() => {
+      const last = previewSteps.length - 1;
+      if (loopMode === 'repeat') {
+        pingDirRef.current = 1;
+        animateToStep(stepIdx >= last ? 0 : stepIdx + 1);
+      } else {
+        let next = stepIdx + pingDirRef.current;
+        if (next > last) {
+          pingDirRef.current = -1;
+          next = last - 1;
+        } else if (next < 0) {
+          pingDirRef.current = 1;
+          next = 1;
+        }
+        animateToStep(Math.max(0, next));
+      }
+    }, lastDurationRef.current + 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, autoPlay, stepIdx, previewSteps, loopMode, speed]);
 
   const createCombo = () => {
     if (readonly || comboChecked.length === 0) return;
@@ -1515,12 +1548,25 @@ export default function Editor({
       );
     }
     return (
-      <>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          height: '100%',
+          justifyContent: node.text ? 'flex-start' : 'center',
+        }}
+      >
         <div className="node-title">
           <span className="node-type-chip">{node.icon || 'T'}</span> {node.title}
         </div>
-        {node.text && <div className="node-text">{node.text}</div>}
-      </>
+        {node.text ? (
+          <div className="node-text">{node.text}</div>
+        ) : (
+          <div className="node-text" style={{ opacity: 0.6 }}>
+            텍스트를 입력하세요 (더블클릭)
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -1714,6 +1760,17 @@ export default function Editor({
                 <button type="button" className="ctl-btn next" disabled={stepIdx >= previewSteps.length - 1} onClick={() => animateToStep(stepIdx + 1)}>
                   다음 단계 ▶
                 </button>
+                <button type="button" className="ctl-btn" onClick={() => setAutoPlay((v) => !v)}>
+                  {autoPlay ? '❚❚ 일시정지' : '▶ 자동 재생'}
+                </button>
+                <div className="speed-group dark" aria-label="반복 방식">
+                  <button type="button" className={`speed-btn ${loopMode === 'pingpong' ? 'on' : ''}`} onClick={() => setLoopMode('pingpong')}>
+                    왕복 반복
+                  </button>
+                  <button type="button" className={`speed-btn ${loopMode === 'repeat' ? 'on' : ''}`} onClick={() => setLoopMode('repeat')}>
+                    처음부터 반복
+                  </button>
+                </div>
                 <div className="divider-v" />
                 <div className="speed-group dark" aria-label="애니메이션 속도">
                   {[0.5, 1, 1.5, 2].map((v) => (
@@ -1756,10 +1813,10 @@ export default function Editor({
                   <marker id="arrowHeadStart" markerWidth="12" markerHeight="12" refX="3" refY="6" markerUnits="userSpaceOnUse" orient="auto">
                     <path d="M11,1 L1,6 L11,11 Z" fill="#6366f1" />
                   </marker>
-                  <linearGradient id="edgeGrad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stopColor="#818cf8" />
-                    <stop offset="0.55" stopColor="#94a3b8" />
-                    <stop offset="1" stopColor="#2dd4bf" />
+                  <linearGradient id="edgeGrad" gradientUnits="userSpaceOnUse" x1="-500" y1="0" x2="1500" y2="0">
+                    <stop offset="0" stopColor="#6366f1" />
+                    <stop offset="0.55" stopColor="#64748b" />
+                    <stop offset="1" stopColor="#0f766e" />
                   </linearGradient>
                 </defs>
                 {data.edges.map((edge) => {
@@ -1790,6 +1847,7 @@ export default function Editor({
                           }
                         }}
                       />
+                      <path d={d} fill="none" stroke="#ffffff" strokeWidth={7} opacity={0.55} strokeLinecap="round" pointerEvents="none" />
                       {selectedEdgeIds.includes(edge.id) && (
                         <path d={d} fill="none" stroke="#818cf8" strokeWidth={11} opacity={0.28} strokeLinecap="round" pointerEvents="none" />
                       )}
@@ -1797,9 +1855,7 @@ export default function Editor({
                         d={d}
                         fill="none"
                         stroke={selectedEdgeIds.includes(edge.id) ? '#4f46e5' : 'url(#edgeGrad)'}
-                        strokeWidth={selectedEdgeIds.includes(edge.id) ? 4 : 2.6}
-                        pointerEvents="none"
-                        className={selectedEdgeIds.includes(edge.id) ? undefined : edge.arrow === 'one' ? 'edge-flow' : undefined}
+                        strokeWidth={selectedEdgeIds.includes(edge.id) ? 4.5 : 3.2}
                         markerEnd={edge.arrow !== 'none' ? 'url(#arrowHead)' : undefined}
                         markerStart={edge.arrow === 'two' ? 'url(#arrowHeadStart)' : undefined}
                       />
@@ -1844,7 +1900,7 @@ export default function Editor({
                   <marker id="arrowTealHead" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto">
                     <path d="M1,1 L11,6 L1,11 Z" fill="#0d9488" />
                   </marker>
-                  <linearGradient id="routeGrad" x1="0" y1="0" x2="1" y2="0">
+                  <linearGradient id="routeGrad" gradientUnits="userSpaceOnUse" x1="-500" y1="0" x2="1500" y2="0">
                     <stop offset="0" stopColor="#2dd4bf" />
                     <stop offset="1" stopColor="#0d9488" />
                   </linearGradient>
@@ -1901,9 +1957,31 @@ export default function Editor({
                   className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${readonly ? 'readonly' : ''}`}
                   style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: 10 + node.z }}
                   onPointerDown={(e) => handleNodePointerDown(e, node)}
+                  onDoubleClick={(e) => {
+                    if (node.type === 'text' && !preview && !readonly) {
+                      e.stopPropagation();
+                      setEditingNodeId(node.id);
+                    }
+                  }}
                 >
-                  {renderNodeContent(node)}
-                  {node.url && <span className="node-url">🔗 {node.url}</span>}
+                  {editingNodeId === node.id && node.type === 'text' ? (
+                    <textarea
+                      className="node-inline-edit"
+                      autoFocus
+                      value={node.text}
+                      placeholder="텍스트를 입력하세요"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onChange={(e) => updateNode(node.id, { text: e.target.value })}
+                      onBlur={() => setEditingNodeId(null)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setEditingNodeId(null);
+                      }}
+                    />
+                  ) : (
+                    renderNodeContent(node)
+                  )}
+                  {node.url && editingNodeId !== node.id && <span className="node-url">🔗 {node.url}</span>}
                 </div>
               ))}
 
