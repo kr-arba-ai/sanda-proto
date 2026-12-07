@@ -128,6 +128,7 @@ export default function App() {
       <AuthPage
         onAuthed={(u) => {
           setUser(u);
+          setScreen('workspaces');
           setHash('#/workspaces');
         }}
       />
