@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, getToken } from './api';
 import Editor from './Editor';
 import type { DocSummary, MemberEntry, User, Workspace } from './types';
@@ -12,6 +12,80 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('auth');
   const [currentWs, setCurrentWs] = useState<Workspace | null>(null);
   const [currentDocId, setCurrentDocId] = useState<string | null>(null);
+  const routeSeqRef = useRef(0);
+
+  function parseRoute(): { name: 'workspaces' | 'documents' | 'editor'; wsId?: string; docId?: string } {
+    const h = window.location.hash || '#/';
+    const m = h.match(/^#\/workspace\/([^/]+)(?:\/doc\/([^/]+))?/);
+    if (m) {
+      return m[2] ? { name: 'editor', wsId: m[1], docId: m[2] } : { name: 'documents', wsId: m[1] };
+    }
+    return { name: 'workspaces' };
+  }
+
+  function setHash(h: string) {
+    if (window.location.hash !== h) window.location.hash = h;
+  }
+
+  const resolveRoute = async () => {
+    const seq = ++routeSeqRef.current;
+    const route = parseRoute();
+    if (route.name === 'workspaces') {
+      setCurrentWs(null);
+      setCurrentDocId(null);
+      setScreen('workspaces');
+      return;
+    }
+    try {
+      const list = await api.listWorkspaces();
+      if (seq !== routeSeqRef.current) return;
+      const ws = list.find((w) => w.id === route.wsId);
+      if (!ws) {
+        setCurrentWs(null);
+        setCurrentDocId(null);
+        setScreen('workspaces');
+        window.history.replaceState(null, '', '#/workspaces');
+        return;
+      }
+      setCurrentWs(ws);
+      if (route.name === 'documents') {
+        setCurrentDocId(null);
+        setScreen('documents');
+        return;
+      }
+      const docs = await api.listDocuments(ws.id);
+      if (seq !== routeSeqRef.current) return;
+      if (route.docId && docs.some((d) => d.id === route.docId)) {
+        setCurrentDocId(route.docId);
+        setScreen('editor');
+      } else {
+        setCurrentDocId(null);
+        setScreen('documents');
+        window.history.replaceState(null, '', `#/workspace/${ws.id}`);
+      }
+    } catch {
+      if (seq === routeSeqRef.current) setScreen('workspaces');
+    }
+  };
+
+  const goWorkspaces = () => {
+    setCurrentWs(null);
+    setCurrentDocId(null);
+    setScreen('workspaces');
+    setHash('#/workspaces');
+  };
+  const goDocuments = (ws: Workspace) => {
+    setCurrentWs(ws);
+    setCurrentDocId(null);
+    setScreen('documents');
+    setHash(`#/workspace/${ws.id}`);
+  };
+  const goEditor = (ws: Workspace, docId: string) => {
+    setCurrentWs(ws);
+    setCurrentDocId(docId);
+    setScreen('editor');
+    setHash(`#/workspace/${ws.id}/doc/${docId}`);
+  };
 
   useEffect(() => {
     (async () => {
@@ -22,14 +96,25 @@ export default function App() {
       const me = await api.me();
       if (me) {
         setUser(me);
-        setScreen('workspaces');
+        await resolveRoute();
       }
       setChecking(false);
     })();
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    const onHash = () => {
+      void resolveRoute();
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
   const logout = async () => {
     await api.logout();
+    window.history.replaceState(null, '', '#/');
     setUser(null);
     setScreen('auth');
     setCurrentWs(null);
@@ -43,7 +128,7 @@ export default function App() {
       <AuthPage
         onAuthed={(u) => {
           setUser(u);
-          setScreen('workspaces');
+          setHash('#/workspaces');
         }}
       />
     );
@@ -56,7 +141,9 @@ export default function App() {
         currentUser={user}
         workspace={currentWs}
         docId={currentDocId}
-        onBack={() => setScreen('documents')}
+        onBack={() => {
+          if (currentWs) goDocuments(currentWs);
+        }}
       />
     );
   }
@@ -66,10 +153,9 @@ export default function App() {
       <DocumentsPage
         user={user}
         workspace={currentWs}
-        onBack={() => setScreen('workspaces')}
+        onBack={goWorkspaces}
         onOpenDoc={(docId) => {
-          setCurrentDocId(docId);
-          setScreen('editor');
+          if (currentWs) goEditor(currentWs, docId);
         }}
         onLogout={logout}
         onWorkspaceChanged={setCurrentWs}
@@ -80,10 +166,7 @@ export default function App() {
   return (
     <WorkspacesPage
       user={user}
-      onEnter={(ws) => {
-        setCurrentWs(ws);
-        setScreen('documents');
-      }}
+      onEnter={goDocuments}
       onLogout={logout}
     />
   );

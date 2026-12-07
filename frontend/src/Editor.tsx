@@ -201,6 +201,13 @@ function polylineLength(points: Pt[]): number {
   return total;
 }
 
+function directionBetween(a: Pt, b: Pt): 'forward' | 'backward' {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'backward' : 'forward';
+  return 'forward';
+}
+
 /** 경로를 노드 바깥 구간과 노드 내부 구간으로 나눈다 (내부는 흐리게 표시) */
 function routeSegmentsByLocation(points: Pt[], nodes: DiagramNode[]): { outside: Pt[][]; inside: Pt[][] } {
   const outside: Pt[][] = [];
@@ -429,6 +436,7 @@ export default function Editor({
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
+  const [isMoving, setIsMoving] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
   const [loopMode, setLoopMode] = useState<'stepRepeat' | 'repeat'>('repeat');
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
@@ -446,6 +454,11 @@ export default function Editor({
   useEffect(() => {
     titleRef.current = title;
   }, [title]);
+  const roleRef = useRef(role);
+  useEffect(() => {
+    roleRef.current = role;
+  }, [role]);
+  const lastSavedJsonRef = useRef<string>('');
 
   const syncHistoryButtons = () => {
     setCanUndo(historyRef.current.past.length > 0);
@@ -631,6 +644,7 @@ export default function Editor({
         setRole(res.my_role);
         setData(clean);
         latestRef.current = clean;
+        lastSavedJsonRef.current = JSON.stringify({ title: res.title, data: clean });
         loadedRef.current = true;
         setLoaded(true);
 
@@ -685,6 +699,7 @@ export default function Editor({
     const timer = window.setTimeout(async () => {
       try {
         await api.saveDocument(docId, title, data);
+        lastSavedJsonRef.current = JSON.stringify({ title, data });
         setSaveState('saved');
       } catch {
         setSaveState('error');
@@ -692,6 +707,27 @@ export default function Editor({
     }, 700);
     return () => window.clearTimeout(timer);
   }, [data, title, loaded, docId, readonly]);
+
+  // 새로고침/언마운트 직전 미저장 변경을 keepalive로 저장한다
+  useEffect(() => {
+    const flushSave = () => {
+      const cur = latestRef.current;
+      if (!cur || roleRef.current === 'viewer') return;
+      const payload = JSON.stringify({ title: titleRef.current, data: cur });
+      if (payload === lastSavedJsonRef.current) return;
+      fetch(`/api/documents/${docId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken() || ''}` },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    };
+    window.addEventListener('beforeunload', flushSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      flushSave();
+    };
+  }, [docId]);
 
   const updateData = (fn: (draft: DiagramData) => void, opts?: { key?: string; history?: boolean }) => {
     if (readonly) return;
@@ -1407,6 +1443,7 @@ export default function Editor({
           ? 'forward'
           : 'backward',
     );
+    setIsMoving(false);
     if (!iconPosRef.current) {
       iconPosRef.current = toStep.point;
       setIconPos(toStep.point);
@@ -1478,14 +1515,17 @@ export default function Editor({
       else {
         iconPosRef.current = toStep.point;
         setIconPos(toStep.point);
+        setIsMoving(false);
       }
     };
+    setIsMoving(true);
     requestAnimationFrame(frame);
     // 백그라운드 탭에서 rAF가 멈추는 경우에도 목적지에 확실히 도착하도록 보장
     window.setTimeout(() => {
       if (token !== animTokenRef.current) return;
       iconPosRef.current = toStep.point;
       setIconPos(toStep.point);
+      setIsMoving(false);
     }, duration + 80);
   };
 
@@ -1513,6 +1553,7 @@ export default function Editor({
     setPreviewSourceComboId(sourceComboId ?? null);
     setDisabledAnimIds([]);
     setTravelDir(null);
+    setIsMoving(false);
     stepPhaseRef.current = 'forward';
     setAutoPlay(false);
     stepIdxRef.current = 0;
@@ -1621,6 +1662,7 @@ export default function Editor({
           setStepIdx(stepIdx - 1);
           iconPosRef.current = backTarget.point;
           setIconPos(backTarget.point);
+          setIsMoving(false);
         } else if (phase === 'repeatFwd') {
           // 구간을 계속 반복한다 (자동으로는 다음 단계로 넘어가지 않음)
           stepPhaseRef.current = 'repeatBack';
@@ -1952,6 +1994,25 @@ export default function Editor({
   };
 
   const currentAnim = previewSteps[stepIdx]?.animId;
+  // 이동 중이 아닐 때는 아이콘 방향을 다음 이동 방향에 맞춘다
+  const displayDir = ((): 'forward' | 'backward' | null => {
+    if (isMoving && travelDir) return travelDir;
+    const cur = previewSteps[stepIdx];
+    if (!cur) return travelDir;
+    if (loopMode === 'stepRepeat' && stepIdx > 0 && stepPhaseRef.current !== 'forward') {
+      const prev = previewSteps[stepIdx - 1];
+      return prev ? directionBetween(prev.point, cur.point) : travelDir;
+    }
+    const next = previewSteps[stepIdx + 1];
+    if (next) return directionBetween(cur.point, next.point);
+    if (loopMode === 'stepRepeat') {
+      const prev = previewSteps[stepIdx - 1];
+      return prev ? directionBetween(prev.point, cur.point) : travelDir;
+    }
+    const first = previewSteps[0];
+    const second = previewSteps[1];
+    return first && second ? directionBetween(first.point, second.point) : travelDir;
+  })();
   const canEdit = !readonly;
 
   const updateNode = (id: string, partial: Partial<DiagramNode>) => {
@@ -2202,7 +2263,7 @@ export default function Editor({
                 <button type="button" className="ctl-btn" disabled={stepIdx === 0} onClick={() => manualStep(stepIdx - 1)}>◀ 이전</button>
                 <div className="now">
                   <b>
-                    {travelDir === 'backward' ? '← ' : travelDir === 'forward' ? '→ ' : ''}
+                    {displayDir === 'backward' ? '← ' : displayDir === 'forward' ? '→ ' : ''}
                     {previewSteps[stepIdx]?.label.split('·').slice(1).join('·').trim() || '준비'}
                   </b>
                   <span>
@@ -2549,7 +2610,7 @@ export default function Editor({
                     if (mv?.kind === 'text' && mv.text) {
                       return <span className="moving-icon-text">{mv.text}</span>;
                     }
-                    return travelDir === 'backward' ? '◀' : '▶';
+                    return displayDir === 'backward' ? '◀' : '▶';
                   })()}
                 </div>
               )}
