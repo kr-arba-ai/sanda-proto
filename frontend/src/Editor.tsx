@@ -423,6 +423,7 @@ export default function Editor({
   const [preview, setPreview] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [previewAnimIds, setPreviewAnimIds] = useState<string[]>([]);
+  const [disabledAnimIds, setDisabledAnimIds] = useState<string[]>([]);
   const [previewSourceComboId, setPreviewSourceComboId] = useState<string | null>(null);
   const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
   const [stepIdx, setStepIdx] = useState(0);
@@ -1498,6 +1499,7 @@ export default function Editor({
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
     setPreviewSourceComboId(sourceComboId ?? null);
+    setDisabledAnimIds([]);
     setTravelDir(null);
     stepPhaseRef.current = 'forward';
     setAutoPlay(false);
@@ -1529,7 +1531,7 @@ export default function Editor({
     const curAnimId = previewSteps[stepIdx]?.animId;
     const curAnimStep = previewSteps[stepIdx]?.animStepIdx;
     setPreviewAnimIds(next);
-    const newSteps = buildSteps(next);
+    const newSteps = buildSteps(next.filter((id) => !disabledAnimIds.includes(id)));
     stepsRef.current = newSteps;
     setPreviewSteps(newSteps);
     const found = newSteps.findIndex((s) => s.animId === curAnimId && s.animStepIdx === curAnimStep);
@@ -1547,6 +1549,46 @@ export default function Editor({
         if (c) c.animationIds = next;
       });
     }
+  };
+
+  // 프리뷰에서 애니메이션 그룹 활성화/비활성화
+  const toggleAnimGroup = (animId: string) => {
+    const disabling = !disabledAnimIds.includes(animId);
+    const nextDisabled = disabling
+      ? [...disabledAnimIds, animId]
+      : disabledAnimIds.filter((id) => id !== animId);
+    setDisabledAnimIds(nextDisabled);
+    cancelAnim();
+    const enabledIds = previewAnimIds.filter((id) => !nextDisabled.includes(id));
+    const newSteps = buildSteps(enabledIds);
+    stepsRef.current = newSteps;
+    setPreviewSteps(newSteps);
+    stepPhaseRef.current = 'forward';
+    if (newSteps.length === 0) {
+      stepIdxRef.current = 0;
+      setStepIdx(0);
+      iconPosRef.current = null;
+      setIconPos(null);
+      return;
+    }
+    const curAnimId = previewSteps[stepIdx]?.animId;
+    const curAnimStep = previewSteps[stepIdx]?.animStepIdx;
+    let found = newSteps.findIndex((s) => s.animId === curAnimId && s.animStepIdx === curAnimStep);
+    if (found < 0) {
+      found = 0;
+      const curGroupIdx = previewAnimIds.indexOf(animId);
+      for (let gi = curGroupIdx + 1; gi < previewAnimIds.length; gi++) {
+        const cand = newSteps.findIndex((s) => s.animId === previewAnimIds[gi]);
+        if (cand >= 0) {
+          found = cand;
+          break;
+        }
+      }
+    }
+    stepIdxRef.current = found;
+    setStepIdx(found);
+    iconPosRef.current = newSteps[found].point;
+    setIconPos(newSteps[found].point);
   };
 
   // 자동 재생: 처음부터 반복(순서대로 처음부터) 또는 단계 반복(그 단계를 반복 재생)
@@ -2089,10 +2131,14 @@ export default function Editor({
                   const animSteps = previewSteps
                     .map((s, globalIdx) => ({ s, globalIdx }))
                     .filter((x) => x.s.animId === aid);
+                  const isDisabled = disabledAnimIds.includes(aid);
+                  const displaySteps = isDisabled
+                    ? buildSteps([aid]).map((s, localIdx) => ({ s, globalIdx: -1, localIdx }))
+                    : animSteps.map((x) => ({ ...x, localIdx: x.s.animStepIdx }));
                   return (
                     <div
                       key={aid}
-                      className="step-group"
+                      className={`step-group${isDisabled ? ' disabled' : ''}`}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
                         e.preventDefault();
@@ -2115,18 +2161,20 @@ export default function Editor({
                       >
                         <span className="step-group-drag">⠿</span>
                         <span className="step-group-name">{anim.name}</span>
-                        <span className="step-group-count">{animSteps.length}단계</span>
+                        <span className="step-group-count">{displaySteps.length}단계</span>
+                        <button type="button" className={`step-group-toggle${isDisabled ? ' off' : ''}`} title={isDisabled ? '활성화' : '비활성화'} aria-label={isDisabled ? '애니메이션 활성화' : '애니메이션 비활성화'} onClick={() => toggleAnimGroup(aid)}>{isDisabled ? '비활성' : '활성'}</button>
                         <button type="button" className="step-group-btn" title="위로 이동" aria-label="위로 이동" disabled={gi === 0} onClick={() => moveAnimTo(aid, gi - 1)}>↑</button>
                         <button type="button" className="step-group-btn" title="아래로 이동" aria-label="아래로 이동" disabled={gi === previewAnimIds.length - 1} onClick={() => moveAnimTo(aid, gi + 1)}>↓</button>
                       </div>
-                      {animSteps.map(({ s, globalIdx }) => (
+                      {displaySteps.map(({ s, globalIdx, localIdx }) => (
                         <button
-                          key={`${s.animId}-${globalIdx}`}
+                          key={`${s.animId}-${localIdx}`}
                           type="button"
-                          className={`step-item ${globalIdx === stepIdx ? 'on' : ''} ${globalIdx < stepIdx ? 'done' : ''}`}
+                          disabled={isDisabled}
+                          className={`step-item ${!isDisabled && globalIdx === stepIdx ? 'on' : ''} ${!isDisabled && globalIdx < stepIdx ? 'done' : ''}`}
                           onClick={() => manualStep(globalIdx)}
                         >
-                          <span className="num">{globalIdx < stepIdx ? '✓' : globalIdx + 1}</span>
+                          <span className="num">{isDisabled ? localIdx + 1 : globalIdx < stepIdx ? '✓' : globalIdx + 1}</span>
                           <span>
                             <b>{s.label.split('·').slice(1).join('·').trim() || s.label}</b>
                             <span>{anim.name}</span>

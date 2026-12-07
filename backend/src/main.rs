@@ -420,6 +420,41 @@ fn comprehensive_test_diagram() -> Value {
     })
 }
 
+fn animation_groups_example_diagram() -> Value {
+    json!({
+        "nodes": [
+            { "id": "grp-l-a", "type": "text", "title": "A 흐름", "text": "애니메이션 그룹 A (3단계)", "url": "", "x": 80, "y": 40, "w": 300, "h": 56, "z": 1, "groupId": null, "icon": "A" },
+            { "id": "grp-a1", "type": "text", "title": "A1 시작", "text": "", "url": "", "x": 80, "y": 120, "w": 180, "h": 96, "z": 2, "groupId": null, "icon": "A" },
+            { "id": "grp-a2", "type": "text", "title": "A2 중간", "text": "", "url": "", "x": 320, "y": 120, "w": 180, "h": 96, "z": 3, "groupId": null, "icon": "A" },
+            { "id": "grp-a3", "type": "text", "title": "A3 끝", "text": "", "url": "", "x": 560, "y": 120, "w": 180, "h": 96, "z": 4, "groupId": null, "icon": "A" },
+            { "id": "grp-l-b", "type": "text", "title": "B 흐름", "text": "애니메이션 그룹 B (3단계)", "url": "", "x": 80, "y": 260, "w": 300, "h": 56, "z": 5, "groupId": null, "icon": "B" },
+            { "id": "grp-b1", "type": "text", "title": "B1 시작", "text": "", "url": "", "x": 80, "y": 340, "w": 180, "h": 96, "z": 6, "groupId": null, "icon": "B" },
+            { "id": "grp-b2", "type": "text", "title": "B2 중간", "text": "", "url": "", "x": 320, "y": 340, "w": 180, "h": 96, "z": 7, "groupId": null, "icon": "B" },
+            { "id": "grp-b3", "type": "text", "title": "B3 끝", "text": "", "url": "", "x": 560, "y": 340, "w": 180, "h": 96, "z": 8, "groupId": null, "icon": "B" },
+            { "id": "grp-l-c", "type": "text", "title": "C 흐름", "text": "애니메이션 그룹 C (2단계)", "url": "", "x": 80, "y": 480, "w": 300, "h": 56, "z": 9, "groupId": null, "icon": "C" },
+            { "id": "grp-c1", "type": "text", "title": "C1 시작", "text": "", "url": "", "x": 80, "y": 560, "w": 180, "h": 96, "z": 10, "groupId": null, "icon": "C" },
+            { "id": "grp-c2", "type": "text", "title": "C2 끝", "text": "", "url": "", "x": 320, "y": 560, "w": 180, "h": 96, "z": 11, "groupId": null, "icon": "C" }
+        ],
+        "edges": [
+            { "id": "grp-e-a1", "source": "grp-a1", "target": "grp-a2", "arrow": "one", "label": "" },
+            { "id": "grp-e-a2", "source": "grp-a2", "target": "grp-a3", "arrow": "one", "label": "" },
+            { "id": "grp-e-b1", "source": "grp-b1", "target": "grp-b2", "arrow": "one", "label": "" },
+            { "id": "grp-e-b2", "source": "grp-b2", "target": "grp-b3", "arrow": "one", "label": "" },
+            { "id": "grp-e-c1", "source": "grp-c1", "target": "grp-c2", "arrow": "one", "label": "" }
+        ],
+        "groups": [],
+        "animations": [
+            { "id": "grp-a", "name": "A 흐름", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["grp-a1", "grp-a2", "grp-a3"], "edgeIds": ["grp-e-a1", "grp-e-a2"] }, "speed": 1 },
+            { "id": "grp-b", "name": "B 흐름", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["grp-b1", "grp-b2", "grp-b3"], "edgeIds": ["grp-e-b1", "grp-e-b2"] }, "speed": 1 },
+            { "id": "grp-c", "name": "C 흐름", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["grp-c1", "grp-c2"], "edgeIds": ["grp-e-c1"] }, "speed": 1 }
+        ],
+        "combos": [
+            { "id": "grp-c-all", "name": "전체 흐름 (순차)", "animationIds": ["grp-a", "grp-b", "grp-c"], "mode": "sequential" },
+            { "id": "grp-c-ac", "name": "A + C만 (순차)", "animationIds": ["grp-a", "grp-c"], "mode": "sequential" }
+        ]
+    })
+}
+
 fn seed_test_users(conn: &Connection) {
     // user1 ~ user10 / 비밀번호 1234
     for i in 1..=10 {
@@ -555,6 +590,22 @@ fn seed_test_users(conn: &Connection) {
                 let _ = conn.execute(
                     "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
                     params![new_id(), ws_id, comp_title, comprehensive_test_diagram().to_string(), uid, t5],
+                );
+            }
+            // 애니메이션 그룹 처리 예제 문서 (없을 때만 시드)
+            let grp_title = "애니메이션 그룹 처리 예제";
+            let grp_exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM documents WHERE workspace_id = ?1 AND title = ?2)",
+                    params![ws_id, grp_title],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !grp_exists {
+                let t6 = now();
+                let _ = conn.execute(
+                    "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                    params![new_id(), ws_id, grp_title, animation_groups_example_diagram().to_string(), uid, t6],
                 );
             }
         }
