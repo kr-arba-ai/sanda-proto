@@ -199,6 +199,34 @@ function polylineLength(points: Pt[]): number {
   return total;
 }
 
+/** 경로 중 노드 내부 구간을 제외한 바깥 구간들만 반환 (노드 안에 점선이 비치지 않게) */
+function routeRunsOutsideNodes(points: Pt[], nodes: DiagramNode[]): Pt[][] {
+  const runs: Pt[][] = [];
+  let cur: Pt[] = [];
+  const inside = (p: Pt) =>
+    nodes.some((n) => p.x > n.x - 3 && p.x < n.x + n.w + 3 && p.y > n.y - 3 && p.y < n.y + n.h + 3);
+  const flush = () => {
+    if (cur.length >= 2) runs.push(cur);
+    cur = [];
+  };
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const steps = Math.max(1, Math.ceil(dist(a, b) / 6));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      if (inside(p)) {
+        flush();
+      } else if (cur.length === 0 || dist(cur[cur.length - 1], p) > 0.01) {
+        cur.push(p);
+      }
+    }
+  }
+  flush();
+  return runs;
+}
+
 interface RouteInfo {
   points: Pt[];
   centers: Pt[];
@@ -539,6 +567,24 @@ export default function Editor({
     const zoom = Math.max(0.12, Math.min(1.25, zoomRaw));
     setCamera({ zoom, x: (cw - b.w * zoom) / 2 - b.x * zoom, y: (ch - b.h * zoom) / 2 - b.y * zoom });
   };
+
+  // 휠: 줌인/아웃(커서 기준), Shift+휠: 좌우 이동. passive가 아닌 리스너로 기본 동작을 막는다
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      if (e.shiftKey) {
+        setCamera((c) => ({ ...c, x: c.x - (e.deltaX || delta), y: c.y - e.deltaY }));
+        return;
+      }
+      e.preventDefault();
+      zoomAt(e.clientX, e.clientY, cameraRef.current.zoom * Math.exp(-delta * 0.0015));
+    };
+    el.addEventListener('wheel', handler, { passive: false });
+    return () => el.removeEventListener('wheel', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
 
   // 처음 열 때 전체 내용을 화면에 맞춘다
   useEffect(() => {
@@ -1809,14 +1855,6 @@ export default function Editor({
           }}
           onPaste={(e) => void handlePaste(e)}
           onPointerDown={handleCanvasPointerDown}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault();
-              zoomAt(e.clientX, e.clientY, cameraRef.current.zoom * Math.exp(-e.deltaY * 0.0015));
-            } else {
-              setCamera((c) => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }));
-            }
-          }}
         >
           {preview && (
             <>
@@ -2039,20 +2077,24 @@ export default function Editor({
                   const anim = data.animations.find((a) => a.id === aid);
                   if (!route || !route.valid || !anim) return null;
                   const isCurrent = preview && currentAnim === aid;
-                  const d = route.points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+                  const runs = routeRunsOutsideNodes(route.points, data.nodes);
                   return (
-                    <path
-                      key={aid}
-                      d={d}
-                      fill="none"
-                      stroke="url(#routeGrad)"
-                      strokeWidth={isCurrent ? 3.4 : 2.4}
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                      opacity={preview ? (isCurrent ? 0.95 : 0.35) : 0.4}
-                      className="anim-route"
-                      markerEnd="url(#arrowTealHead)"
-                    />
+                    <g key={aid}>
+                      {runs.map((run, ri) => (
+                        <path
+                          key={`${aid}-run-${ri}`}
+                          d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
+                          fill="none"
+                          stroke="url(#routeGrad)"
+                          strokeWidth={isCurrent ? 3.4 : 2.4}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          opacity={preview ? (isCurrent ? 0.9 : 0.3) : 0.35}
+                          className="anim-route"
+                          markerEnd={ri === runs.length - 1 ? 'url(#arrowTealHead)' : undefined}
+                        />
+                      ))}
+                    </g>
                   );
                 })}
               </svg>
@@ -2161,7 +2203,7 @@ export default function Editor({
                   ? pendingSource
                     ? '연결할 대상 노드를 클릭하세요'
                     : '연결 시작 노드를 클릭하세요'
-                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 휠 이동/Ctrl+휠 줌 · Ctrl+Z 실행취소'}
+                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소'}
               </div>
             </>
           )}
