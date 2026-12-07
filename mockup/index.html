@@ -3,245 +3,332 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sanda Proto — HTML 목업</title>
+<title>Sanda Proto — HTML 목업 v2</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
   :root{
-    --primary:#4f46e5; --primary-dark:#4338ca; --primary-soft:#eef2ff;
-    --ink:#162033; --muted:#667085; --line:#e3e7f0; --bg:#eef0f7;
+    --primary:#4f46e5; --primary-2:#7c3aed; --primary-dark:#4338ca; --primary-soft:#eef2ff;
+    --ink:#141b2d; --muted:#667085; --line:#e4e8f2; --bg:#eef0f7;
     --panel:#ffffff; --teal:#0d9488; --teal-soft:#ccfbf1;
-    --amber:#f59e0b; --danger:#e11d48; --radius:16px;
-    --shadow:0 10px 30px rgba(22,32,51,.08);
+    --radius:18px; --shadow:0 12px 32px rgba(22,32,51,.09);
+    --grad-primary:linear-gradient(135deg,#6366f1,#4f46e5 45%,#7c3aed);
+    --grad-teal:linear-gradient(135deg,#2dd4bf,#0d9488);
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{
-    font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+    font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
     background:var(--bg); color:var(--ink);
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    letter-spacing:-.01em;
   }
   button{font:inherit;cursor:pointer}
   input,textarea{font:inherit}
+  h1,h2,h3{letter-spacing:-.03em}
 
   .screen{display:none;min-height:100dvh}
   .screen.active{display:block}
 
   .btn{
-    border:1px solid transparent;border-radius:10px;padding:10px 16px;
-    font-size:14px;font-weight:600;background:#fff;color:var(--ink);
+    border:1px solid transparent;border-radius:12px;padding:10px 16px;
+    font-size:14px;font-weight:650;background:#fff;color:var(--ink);
     display:inline-flex;align-items:center;gap:8px;justify-content:center;
-    transition:.15s ease;
+    transition:transform .15s ease, box-shadow .15s ease, background .15s ease;white-space:nowrap;
   }
-  .btn.primary{background:var(--primary);color:#fff}
-  .btn.primary:hover{background:var(--primary-dark)}
-  .btn.ghost{border-color:var(--line)}
+  .btn:hover{transform:translateY(-1px)}
+  .btn.primary{background:var(--grad-primary);color:#fff;box-shadow:0 8px 20px rgba(79,70,229,.35)}
+  .btn.primary:hover{box-shadow:0 12px 26px rgba(79,70,229,.45)}
+  .btn.teal{background:var(--grad-teal);color:#fff;box-shadow:0 8px 20px rgba(13,148,136,.35)}
+  .btn.ghost{border-color:var(--line);background:rgba(255,255,255,.9)}
   .btn.ghost:hover{background:#f7f8fc}
-  .btn.text{background:transparent;color:var(--primary);padding:6px 8px}
-  .btn.sm{padding:7px 12px;font-size:13px;border-radius:8px}
+  .btn.text{background:transparent;color:var(--primary);padding:6px 8px;box-shadow:none}
+  .btn.sm{padding:7px 12px;font-size:13px;border-radius:10px}
+  .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 
   /* ---------- 페이지 이동 (목업 전용) ---------- */
   .page-nav{
     position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:999;
-    background:rgba(22,32,51,.92);color:#fff;border-radius:999px;padding:6px;
-    display:flex;gap:2px;align-items:center;box-shadow:0 12px 32px rgba(0,0,0,.25);
-    backdrop-filter:blur(6px);
+    background:rgba(17,24,39,.9);color:#fff;border-radius:999px;padding:6px;
+    display:flex;gap:2px;align-items:center;box-shadow:0 14px 36px rgba(0,0,0,.28);
+    backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);
   }
-  .page-nav .label{font-size:11px;color:#a5b4fc;padding:0 10px 0 12px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+  .page-nav .label{font-size:11px;color:#a5b4fc;padding:0 10px 0 12px;font-weight:800;white-space:nowrap}
   .page-nav button{
     border:0;background:transparent;color:#dbe1f2;border-radius:999px;
-    padding:7px 14px;font-size:13px;font-weight:600;white-space:nowrap;
+    padding:7px 14px;font-size:13px;font-weight:650;white-space:nowrap;
   }
   .page-nav button:hover{background:rgba(255,255,255,.12);color:#fff}
-  .page-nav button.on{background:var(--primary);color:#fff}
+  .page-nav button.on{background:var(--grad-primary);color:#fff}
 
-  /* ---------- 1. 로그인 ---------- */
+  /* ---------- 1. 메인(로그인) : 움직이는 배경 ---------- */
   .auth{display:grid;grid-template-columns:1.05fr .95fr;min-height:100dvh}
   .auth-brand{
-    background:linear-gradient(150deg,#1e1b4b,#3730a3 55%,#4f46e5);
-    color:#fff;padding:56px 60px 96px;position:relative;overflow:hidden;
-    display:flex;flex-direction:column;
+    background:#1b1750;color:#fff;padding:52px 60px 96px;position:relative;overflow:hidden;
+    display:flex;flex-direction:column;isolation:isolate;
+    background-image:linear-gradient(150deg,#19164a,#2e2a72 55%,#4338ca);
   }
-  .auth-brand::after{
-    content:"";position:absolute;inset:auto -120px -180px auto;width:520px;height:520px;
-    border-radius:50%;background:rgba(255,255,255,.08);
-  }
-  .logo{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;letter-spacing:-.02em}
+  .auth-brand>*{position:relative;z-index:2}
+  .auth-brand .orb{position:absolute;z-index:0;border-radius:50%;filter:blur(6px);pointer-events:none}
+  .orb1{width:460px;height:460px;left:-140px;top:-140px;
+    background:radial-gradient(circle at 35% 35%,rgba(129,140,248,.85),rgba(99,102,241,.15) 65%,transparent 72%);
+    animation:drift1 13s ease-in-out infinite alternate}
+  .orb2{width:520px;height:520px;right:-180px;top:12%;
+    background:radial-gradient(circle at 40% 40%,rgba(45,212,191,.55),rgba(13,148,136,.12) 62%,transparent 72%);
+    animation:drift2 17s ease-in-out infinite alternate}
+  .orb3{width:380px;height:380px;left:32%;bottom:-190px;
+    background:radial-gradient(circle at 40% 40%,rgba(192,132,252,.6),rgba(147,51,234,.12) 62%,transparent 72%);
+    animation:drift1 19s ease-in-out infinite alternate-reverse}
+  @keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(56px,34px) scale(1.12)}}
+  @keyframes drift2{from{transform:translate(0,0) scale(1.05)}to{transform:translate(-48px,52px) scale(.94)}}
+  .bg-dots{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(rgba(255,255,255,.22) 1.2px,transparent 1.2px);
+    background-size:26px 26px;animation:bgMove 14s linear infinite}
+  @keyframes bgMove{from{background-position:0 0}to{background-position:52px 52px}}
+  .float-a{animation:floatY 5s ease-in-out infinite alternate}
+  .float-b{animation:floatY 6.5s ease-in-out infinite alternate-reverse}
+  .float-c{animation:floatY 7.5s ease-in-out infinite alternate}
+  @keyframes floatY{from{transform:translateY(0)}to{transform:translateY(-8px)}}
+
+  .logo{display:flex;align-items:center;gap:12px;font-weight:850;font-size:20px;letter-spacing:-.03em}
   .logo-mark{
-    width:38px;height:38px;border-radius:11px;background:#fff;color:var(--primary);
-    display:grid;place-items:center;font-size:20px;font-weight:900;
-    box-shadow:0 6px 16px rgba(0,0,0,.25);
+    width:40px;height:40px;border-radius:13px;background:var(--grad-primary);color:#fff;
+    display:grid;place-items:center;font-size:21px;font-weight:900;
+    box-shadow:0 10px 22px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.4);
   }
-  .auth-brand h1{font-size:38px;line-height:1.25;margin:64px 0 14px;letter-spacing:-.02em}
-  .auth-brand p{color:#c7d2fe;line-height:1.7;margin:0;max-width:440px}
-  .auth-feats{margin-top:38px;display:grid;gap:12px;max-width:440px;position:relative;z-index:1}
-  .auth-feats li{list-style:none;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);
-    border-radius:12px;padding:13px 16px;font-size:14px;display:flex;gap:10px;align-items:center}
-  .auth-feats ul{margin:0;padding:0;display:grid;gap:12px}
-  .auth-visual{margin-top:auto;position:relative;z-index:1}
-  .auth-side{background:#fff;display:flex;align-items:center;justify-content:center;padding:48px 24px 72px}
+  .auth-side .logo-mark{background:var(--grad-primary)}
+  .auth-brand h1{font-size:40px;line-height:1.28;margin:58px 0 16px;font-weight:850}
+  .auth-brand h1 .grad-text{background:linear-gradient(90deg,#a5b4fc,#5eead4);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .auth-brand p{color:#c7d2fe;line-height:1.75;margin:0;max-width:450px;font-size:15.5px}
+  .auth-feats{margin-top:36px;max-width:450px}
+  .auth-feats ul{margin:0;padding:0;display:grid;gap:11px}
+  .auth-feats li{list-style:none;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);
+    border-radius:14px;padding:13px 16px;font-size:14px;display:flex;gap:11px;align-items:center;
+    backdrop-filter:blur(8px)}
+  .feat-ic{width:28px;height:28px;flex:none;border-radius:9px;display:grid;place-items:center;font-size:14px;
+    background:rgba(255,255,255,.18)}
+  .auth-visual{margin-top:auto;padding-top:36px;max-width:500px}
+  .auth-side{background:linear-gradient(180deg,#ffffff,#f6f7fc);display:flex;align-items:center;justify-content:center;padding:48px 24px 84px}
   .auth-card{width:min(400px,100%)}
-  .auth-card h2{font-size:26px;margin:0 0 8px;letter-spacing:-.02em}
-  .auth-card .sub{color:var(--muted);font-size:14px;margin:0 0 24px;line-height:1.6}
-  .auth-tabs{display:flex;background:#f1f3f9;border-radius:12px;padding:4px;margin-bottom:24px}
-  .auth-tabs button{flex:1;border:0;background:transparent;padding:10px;border-radius:9px;font-weight:700;color:var(--muted)}
-  .auth-tabs button.on{background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .auth-card h2{font-size:27px;margin:0 0 8px;font-weight:850}
+  .auth-card .sub{color:var(--muted);font-size:14px;margin:0 0 24px;line-height:1.65}
+  .auth-tabs{display:flex;background:#eef1f8;border-radius:13px;padding:4px;margin-bottom:24px}
+  .auth-tabs button{flex:1;border:0;background:transparent;padding:10px;border-radius:10px;font-weight:750;color:var(--muted)}
+  .auth-tabs button.on{background:#fff;color:var(--ink);box-shadow:0 3px 10px rgba(22,32,51,.12)}
   .field{margin-bottom:16px}
-  .field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
+  .field label{display:block;font-size:13px;font-weight:750;margin-bottom:7px}
   .field input,.field textarea{
-    width:100%;border:1px solid var(--line);border-radius:10px;padding:12px 14px;
-    font-size:14px;background:#fff;outline:none;
+    width:100%;border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+    font-size:14px;background:#fff;outline:none;transition:.15s;
   }
-  .field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+  .field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 4px var(--primary-soft)}
   .auth-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin:4px 0 20px}
   .auth-row label{display:flex;gap:7px;align-items:center}
-  .auth-card .btn.primary,.auth-card .btn.ghost{width:100%;padding:13px}
+  .auth-card .btn.primary{width:100%;padding:14px}
   .divider{display:flex;align-items:center;gap:12px;color:#98a2b3;font-size:12px;margin:26px 0 16px}
   .divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
   .sns-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
-  .sns-btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:11px;font-weight:700;font-size:13px;position:relative}
-  .sns-btn:disabled{opacity:.55;cursor:not-allowed}
+  .sns-btn{border:1px solid var(--line);background:#fff;border-radius:12px;padding:11px;font-weight:750;font-size:13px}
+  .sns-btn:disabled{opacity:.6;cursor:not-allowed}
   .soon{display:block;width:fit-content;margin:5px auto 0;font-size:10px;background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 7px;font-weight:800;white-space:nowrap}
-  .auth-note{margin-top:22px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);line-height:1.6}
+  .auth-note{margin-top:22px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;padding:12px 14px;font-size:12.5px;color:var(--muted);line-height:1.65}
   .hidden{display:none!important}
 
   /* ---------- 공통 상단바 ---------- */
   .topbar{
-    height:60px;background:#fff;border-bottom:1px solid var(--line);
+    height:62px;background:rgba(255,255,255,.85);backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line);
     display:flex;align-items:center;gap:16px;padding:0 22px;position:sticky;top:0;z-index:20;
   }
   .topbar .logo{font-size:17px;color:var(--ink)}
   .topbar .spacer{flex:1}
   .user-chip{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
-  .avatar{width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;
-    display:grid;place-items:center;font-weight:800;font-size:14px}
-  .container{max-width:1120px;margin:0 auto;padding:40px 24px 110px}
-  .page-head h1{font-size:28px;margin:0 0 8px;letter-spacing:-.02em}
-  .page-head p{color:var(--muted);margin:0;font-size:14.5px;line-height:1.6}
+  .avatar{width:35px;height:35px;border-radius:12px;background:var(--grad-primary);color:#fff;
+    display:grid;place-items:center;font-weight:850;font-size:14px;box-shadow:0 6px 14px rgba(79,70,229,.35)}
+  .container{max-width:1120px;margin:0 auto;padding:42px 24px 120px}
+  .page-head h1{font-size:30px;margin:0 0 9px;font-weight:850}
+  .page-head p{color:var(--muted);margin:0;font-size:14.5px;line-height:1.65}
   .crumbs{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center;margin-bottom:18px}
   .crumbs b{color:var(--ink)}
 
-  .ws-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}
-  .ws-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
-  .ws-card:hover{border-color:#c7d2fe}
-  .ws-icon{width:48px;height:48px;border-radius:13px;background:var(--primary-soft);color:var(--primary);
-    display:grid;place-items:center;font-size:22px;margin-bottom:16px}
-  .ws-icon.teal{background:var(--teal-soft);color:var(--teal)}
-  .ws-icon.amber{background:#fef3c7;color:#d97706}
-  .ws-card h3{margin:0 0 7px;font-size:17px}
-  .ws-card p{margin:0 0 16px;color:var(--muted);font-size:13.5px;line-height:1.6;min-height:42px}
+  .ws-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:19px;margin-top:30px}
+  .ws-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:23px;box-shadow:var(--shadow);
+    transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+  .ws-card:hover{border-color:#c7d2fe;transform:translateY(-4px);box-shadow:0 20px 40px rgba(79,70,229,.14)}
+  .ws-icon{width:52px;height:52px;border-radius:16px;background:var(--grad-primary);color:#fff;
+    display:grid;place-items:center;font-size:23px;margin-bottom:17px;box-shadow:0 10px 20px rgba(79,70,229,.3)}
+  .ws-icon.teal{background:var(--grad-teal);box-shadow:0 10px 20px rgba(13,148,136,.3)}
+  .ws-icon.amber{background:linear-gradient(135deg,#fbbf24,#f59e0b);box-shadow:0 10px 20px rgba(245,158,11,.3)}
+  .ws-card h3{margin:0 0 7px;font-size:17.5px}
+  .ws-card p{margin:0 0 16px;color:var(--muted);font-size:13.5px;line-height:1.65;min-height:44px}
   .ws-meta{display:flex;justify-content:space-between;color:#98a2b3;font-size:12.5px;margin-bottom:18px}
   .ws-card .btn{width:100%}
-  .ws-create{border:1.5px dashed #c3cad9;background:rgba(255,255,255,.55);border-radius:var(--radius);
-    display:grid;place-items:center;text-align:center;padding:22px;color:var(--muted)}
-  .ws-create .plus{width:48px;height:48px;border-radius:50%;background:#fff;border:1px solid var(--line);
-    display:grid;place-items:center;font-size:24px;color:var(--primary);margin:0 auto 12px}
+  .ws-create{border:1.5px dashed #c3cad9;background:rgba(255,255,255,.55);border-radius:20px;
+    display:grid;place-items:center;text-align:center;padding:23px;color:var(--muted)}
+  .ws-create .plus{width:52px;height:52px;border-radius:50%;background:#fff;border:1px solid var(--line);
+    display:grid;place-items:center;font-size:26px;color:var(--primary);margin:0 auto 13px;box-shadow:var(--shadow)}
   .ws-create h3{margin:0 0 6px;color:var(--ink);font-size:16px}
-  .ws-create p{margin:0;font-size:13px;line-height:1.6}
+  .ws-create p{margin:0;font-size:13px;line-height:1.65}
 
-  .doc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}
-  .doc-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
-  .doc-card:hover{border-color:#c7d2fe}
-  .doc-thumb{height:150px;background:#f8f9ff;border-bottom:1px solid var(--line);display:grid;place-items:center}
-  .doc-body{padding:18px 20px 20px}
-  .doc-body h3{margin:0 0 6px;font-size:16px}
-  .doc-body p{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.6;min-height:40px}
+  .doc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:19px;margin-top:30px}
+  .doc-card{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:var(--shadow);
+    transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+  .doc-card:hover{border-color:#c7d2fe;transform:translateY(-4px);box-shadow:0 20px 40px rgba(79,70,229,.14)}
+  .doc-thumb{height:154px;background:linear-gradient(150deg,#f5f7ff,#eef6ff);border-bottom:1px solid var(--line);display:grid;place-items:center}
+  .doc-body{padding:19px 21px 21px}
+  .doc-body h3{margin:0 0 6px;font-size:16.5px}
+  .doc-body p{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.65;min-height:42px}
   .tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
-  .tag{font-size:11.5px;font-weight:700;background:#f1f3f9;color:#475467;border-radius:999px;padding:4px 9px}
+  .tag{font-size:11.5px;font-weight:750;background:#f1f3f9;color:#475467;border-radius:999px;padding:4px 10px}
   .tag.teal{background:var(--teal-soft);color:#0f766e}
   .tag.indigo{background:var(--primary-soft);color:var(--primary-dark)}
   .doc-foot{display:flex;align-items:center;justify-content:space-between;color:#98a2b3;font-size:12.5px}
 
   /* ---------- 에디터 ---------- */
-  .editor-screen{height:100dvh;display:flex;flex-direction:column;padding-bottom:52px}
-  .editor-top{height:56px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;flex:none}
+  .editor-screen{height:100dvh;display:flex;flex-direction:column;padding-bottom:54px}
+  .editor-top{height:58px;background:rgba(255,255,255,.9);backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;flex:none}
   .editor-top .btn{white-space:nowrap;flex:none}
-  .editor-top .doc-title{max-width:280px;text-overflow:ellipsis}
-  .doc-title{font-weight:800;font-size:15px;border:0;outline:none;background:transparent;padding:7px 9px;border-radius:8px;min-width:0}
-  .doc-title:hover{background:#f6f7fb}
-  .saved{font-size:12px;color:var(--teal);font-weight:700;display:flex;gap:6px;align-items:center;white-space:nowrap}
-  .saved::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--teal)}
-  .ws-select{border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:13px;color:var(--muted);background:#fbfcfe;white-space:nowrap}
+  .doc-title{font-weight:800;font-size:15px;border:0;outline:none;background:transparent;padding:7px 9px;border-radius:9px;min-width:0;max-width:280px;text-overflow:ellipsis;letter-spacing:-.02em}
+  .doc-title:hover{background:#f1f3fa}
+  .saved{font-size:12px;color:var(--teal);font-weight:750;display:flex;gap:6px;align-items:center;white-space:nowrap}
+  .saved::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px var(--teal-soft)}
+  .ws-select{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--muted);background:#fbfcfe;white-space:nowrap}
   .export-wrap{position:relative}
   .export-menu{position:absolute;right:0;top:calc(100% + 8px);background:#fff;border:1px solid var(--line);
-    border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.14);padding:8px;width:210px;z-index:50}
+    border-radius:14px;box-shadow:0 20px 44px rgba(0,0,0,.16);padding:8px;width:216px;z-index:50}
   .export-menu button{display:flex;width:100%;justify-content:space-between;border:0;background:transparent;
-    padding:10px 12px;border-radius:8px;font-size:13.5px;text-align:left}
-  .export-menu button:hover{background:#f6f7fb}
+    padding:10px 12px;border-radius:9px;font-size:13.5px;text-align:left}
+  .export-menu button:hover{background:#f4f6fd}
   .export-menu small{color:#98a2b3}
-  .editor-main{flex:1;display:grid;grid-template-columns:62px 1fr 302px;min-height:0}
-  .rail{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px}
-  .rail button{width:42px;height:42px;border:0;border-radius:11px;background:transparent;color:#475467;
-    display:grid;place-items:center;font-size:17px}
-  .rail button:hover{background:#f1f3f9}
-  .rail button.on{background:var(--primary-soft);color:var(--primary)}
+  .editor-main{flex:1;display:grid;grid-template-columns:64px 1fr 306px;min-height:0}
+  .rail{background:rgba(255,255,255,.92);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:7px}
+  .rail button{width:43px;height:43px;border:0;border-radius:13px;background:transparent;color:#475467;
+    display:grid;place-items:center;font-size:17px;transition:.15s}
+  .rail button:hover{background:#eef1fa}
+  .rail button.on{background:var(--grad-primary);color:#fff;box-shadow:0 8px 18px rgba(79,70,229,.35)}
   .rail .sep{width:26px;height:1px;background:var(--line);margin:7px 0}
-  .canvas-wrap{position:relative;overflow:hidden;
-    background-color:#fff;
-    background-image:radial-gradient(#d9deeb 1.2px,transparent 1.2px);
-    background-size:24px 24px;}
+  .canvas-wrap{position:relative;overflow:hidden;background:linear-gradient(180deg,#ffffff,#f7f8ff)}
+  .canvas-wrap::before,.canvas-wrap::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+  .canvas-wrap::before{width:520px;height:520px;right:-180px;top:-220px;
+    background:radial-gradient(circle,rgba(99,102,241,.14),transparent 65%)}
+  .canvas-wrap::after{width:460px;height:460px;left:-160px;bottom:-220px;
+    background:radial-gradient(circle,rgba(45,212,191,.16),transparent 65%)}
+  .dotgrid{position:absolute;inset:0;
+    background-image:radial-gradient(#d6ddef 1.2px,transparent 1.2px);background-size:24px 24px}
   .canvas-svg{position:absolute;inset:0;width:100%;height:100%}
-  .zoom{position:absolute;left:16px;bottom:16px;background:#fff;border:1px solid var(--line);border-radius:10px;
-    display:flex;align-items:center;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.08)}
+  .edge-flow{stroke-dasharray:6 7;animation:dashFlow 1s linear infinite}
+  .anim-route{stroke-dasharray:9 7;animation:dashFlow 1.1s linear infinite}
+  @keyframes dashFlow{to{stroke-dashoffset:-26}}
+  #moveIcon{cursor:pointer}
+  .zoom{position:absolute;left:16px;bottom:16px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+    border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;overflow:hidden;box-shadow:0 8px 20px rgba(0,0,0,.09);z-index:6}
   .zoom button{border:0;background:#fff;width:36px;height:36px;font-size:16px;color:#475467}
-  .zoom span{font-size:12.5px;font-weight:700;color:var(--muted);min-width:48px;text-align:center}
-  .canvas-hint{position:absolute;right:16px;bottom:18px;font-size:12px;color:#98a2b3;background:rgba(255,255,255,.85);padding:6px 10px;border-radius:999px}
-  .inspector{background:#fff;border-left:1px solid var(--line);overflow-y:auto;padding:0 0 90px}
-  .insp-tabs{display:flex;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
-  .insp-tabs button{flex:1;border:0;background:transparent;padding:14px;font-weight:700;font-size:13.5px;color:var(--muted);border-bottom:2px solid transparent}
+  .zoom span{font-size:12.5px;font-weight:750;color:var(--muted);min-width:48px;text-align:center}
+  .canvas-hint{position:absolute;right:16px;bottom:18px;font-size:12px;color:#98a2b3;background:rgba(255,255,255,.88);padding:6px 11px;border-radius:999px;z-index:6}
+  .inspector{background:rgba(255,255,255,.96);border-left:1px solid var(--line);overflow-y:auto;padding:0 0 90px}
+  .insp-tabs{display:flex;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);z-index:2}
+  .insp-tabs button{flex:1;border:0;background:transparent;padding:14px;font-weight:750;font-size:13.5px;color:var(--muted);border-bottom:2px solid transparent}
   .insp-tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
-  .insp-body{padding:18px}
-  .insp-body h4{margin:22px 0 10px;font-size:13px;color:var(--ink)}
+  .insp-body{padding:19px}
+  .insp-body h4{margin:23px 0 10px;font-size:13px}
   .insp-body h4:first-child{margin-top:0}
-  .insp-body .desc{font-size:12.5px;color:var(--muted);line-height:1.6;margin:0 0 12px}
-  .seg{display:grid;grid-template-columns:repeat(4,1fr);background:#f1f3f9;border-radius:10px;padding:3px;gap:2px}
-  .seg button{border:0;background:transparent;border-radius:8px;padding:8px 2px;font-size:12.5px;font-weight:700;color:var(--muted)}
-  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 5px rgba(0,0,0,.1)}
+  .insp-body .desc{font-size:12.5px;color:var(--muted);line-height:1.65;margin:0 0 12px}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);background:#eef1f8;border-radius:11px;padding:3px;gap:2px}
+  .seg button{border:0;background:transparent;border-radius:9px;padding:8px 2px;font-size:12.5px;font-weight:700;color:var(--muted)}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,.12)}
   .layer-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .layer-grid .btn{border-color:var(--line)}
-  .group-box{background:#f8f9ff;border:1px solid #dbe2ff;border-radius:12px;padding:13px 14px;font-size:13px}
+  .group-box{background:linear-gradient(150deg,#f8f9ff,#eef2ff);border:1px solid #dbe2ff;border-radius:14px;padding:13px 14px;font-size:13px}
   .group-box b{display:block;margin-bottom:5px}
   .group-box span{color:var(--muted);font-size:12.5px}
-  .anim-item{border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:10px;display:flex;gap:12px;align-items:center}
-  .anim-item .play{width:36px;height:36px;flex:none;border-radius:50%;border:0;background:var(--teal-soft);color:#0f766e;font-size:14px}
+  .anim-item{border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px;display:flex;gap:12px;align-items:center;background:#fff}
+  .anim-item .play{width:37px;height:37px;flex:none;border-radius:50%;border:0;background:var(--grad-teal);color:#fff;font-size:13px;box-shadow:0 6px 14px rgba(13,148,136,.35)}
   .anim-item b{display:block;font-size:13.5px;margin-bottom:3px}
   .anim-item span{font-size:12px;color:var(--muted)}
   .anim-item.combo{background:#fffbeb;border-color:#fde68a}
-  .anim-item.combo .play{background:#fef3c7;color:#92400e}
-  .statusbar{height:34px;background:#fff;border-top:1px solid var(--line);display:flex;align-items:center;
+  .anim-item.combo .play{background:linear-gradient(135deg,#fbbf24,#f59e0b);box-shadow:0 6px 14px rgba(245,158,11,.35)}
+  .statusbar{height:35px;background:#fff;border-top:1px solid var(--line);display:flex;align-items:center;
     gap:18px;padding:0 16px;font-size:12px;color:var(--muted);flex:none;overflow:hidden;white-space:nowrap}
   .statusbar b{color:var(--ink)}
+
+  /* 속도 조절 */
+  .speed-group{display:inline-flex;background:#eef1f8;border-radius:999px;padding:3px;gap:2px}
+  .speed-group.dark{background:rgba(255,255,255,.13)}
+  .speed-btn{border:0;background:transparent;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:800;color:#667085;min-width:44px}
+  .speed-group.dark .speed-btn{color:#cbd5e1}
+  .speed-btn.on{background:#fff;color:var(--ink);box-shadow:0 2px 7px rgba(0,0,0,.18)}
+  .speed-group.dark .speed-btn.on{background:#fff;color:#141b2d}
+
+  /* 단계별 진행 UI (프리뷰 전용) */
+  .preview-banner{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:8;
+    background:rgba(17,24,39,.92);color:#fff;border-radius:999px;padding:9px 18px;font-size:13px;font-weight:650;
+    display:none;align-items:center;gap:10px;white-space:nowrap;box-shadow:0 12px 28px rgba(0,0,0,.25)}
+  .preview-banner .dot{width:8px;height:8px;border-radius:50%;background:#f43f5e;flex:none}
+  .editor-screen.preview .preview-banner{display:flex}
+  .step-list-card{display:none;position:absolute;left:18px;top:74px;width:244px;z-index:8;
+    background:rgba(255,255,255,.94);backdrop-filter:blur(12px);border:1px solid var(--line);
+    border-radius:18px;box-shadow:var(--shadow);padding:15px}
+  .editor-screen.preview .step-list-card{display:block}
+  .step-list-card h4{margin:0 0 4px;font-size:13.5px}
+  .step-list-card>p{margin:0 0 11px;font-size:12px;color:var(--muted);line-height:1.55}
+  .step-item{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;
+    border:1px solid var(--line);background:#fff;border-radius:13px;padding:10px 11px;margin-bottom:8px;transition:.15s}
+  .step-item:hover{border-color:#99f6e4}
+  .step-item .num{width:23px;height:23px;flex:none;border-radius:50%;background:#eef1f8;color:#475467;
+    display:grid;place-items:center;font-size:12px;font-weight:850;margin-top:1px}
+  .step-item b{display:block;font-size:13px;margin-bottom:2px}
+  .step-item span{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .step-item.on{border-color:var(--teal);background:#f0fdfa;box-shadow:0 6px 16px rgba(13,148,136,.16)}
+  .step-item.on .num{background:var(--grad-teal);color:#fff}
+  .step-item.done .num{background:#99f6e4;color:#134e4a}
+  .step-controls{display:none;position:absolute;left:50%;bottom:88px;transform:translateX(-50%);z-index:9;
+    background:rgba(17,24,39,.93);backdrop-filter:blur(12px);color:#fff;border:1px solid rgba(255,255,255,.14);
+    border-radius:19px;padding:11px 13px;align-items:center;gap:10px;box-shadow:0 20px 44px rgba(0,0,0,.32);max-width:94vw}
+  .editor-screen.preview .step-controls{display:flex}
+  .step-controls .now{min-width:150px;text-align:center}
+  .step-controls .now b{display:block;font-size:13.5px}
+  .step-controls .now span{font-size:11.5px;color:#a5b4fc;font-weight:700}
+  .step-controls .divider-v{width:1px;height:30px;background:rgba(255,255,255,.18);flex:none}
+  .ctl-btn{border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff;border-radius:11px;
+    padding:9px 13px;font-size:13px;font-weight:750;white-space:nowrap}
+  .ctl-btn:hover{background:rgba(255,255,255,.16)}
+  .ctl-btn.next{background:var(--grad-teal);border-color:transparent;box-shadow:0 8px 18px rgba(13,148,136,.4);padding:10px 17px}
+  .ctl-btn:disabled{opacity:.4;cursor:not-allowed}
 
   /* 프리뷰 모드 */
   .editor-screen.preview .rail,
   .editor-screen.preview .inspector,
   .editor-screen.preview .statusbar,
-  .editor-screen.preview .zoom{display:none}
+  .editor-screen.preview .zoom,
+  .editor-screen.preview .canvas-hint{display:none}
   .editor-screen.preview .editor-main{grid-template-columns:1fr}
-  .editor-screen.preview .canvas-wrap{background-color:#f8f9ff}
-  .preview-banner{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:5;
-    background:rgba(22,32,51,.92);color:#fff;border-radius:999px;padding:9px 18px;font-size:13px;font-weight:600;
-    display:none;align-items:center;gap:10px}
-  .editor-screen.preview .preview-banner{display:flex}
-  .preview-banner .dot{width:8px;height:8px;border-radius:50%;background:#f43f5e}
 
-  @media (max-width:1100px){
-    .ws-grid,.doc-grid{grid-template-columns:1fr 1fr}
-    .editor-main{grid-template-columns:62px 1fr 260px}
-  }
   @media (max-width:680px){
     .page-nav{max-width:94vw;overflow-x:auto}
     .page-nav .label{display:none}
     .page-nav button{padding:7px 10px;font-size:12px}
+    .step-list-card{display:none!important}
+    .step-controls{flex-wrap:wrap;justify-content:center}
   }
   @media (max-width:980px){
     .editor-top .ws-select{display:none}
   }
+  @media (max-width:1100px){
+    .ws-grid,.doc-grid{grid-template-columns:1fr 1fr}
+    .editor-main{grid-template-columns:62px 1fr 264px}
+  }
   @media (max-width:820px){
     .auth{grid-template-columns:1fr}
-    .auth-brand{padding:32px 26px}
-    .auth-brand h1{font-size:28px;margin-top:36px}
+    .auth-brand{padding:30px 26px 44px}
+    .auth-brand h1{font-size:29px;margin-top:34px}
     .auth-feats,.auth-visual{display:none}
     .ws-grid,.doc-grid{grid-template-columns:1fr}
     .editor-main{grid-template-columns:54px 1fr}
     .inspector{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .orb,.bg-dots,.float-a,.float-b,.float-c,.edge-flow,.anim-route{animation:none!important}
   }
 </style>
 </head>
@@ -258,38 +345,52 @@
 </nav>
 
 <!-- ============================================================
-     1. 로그인 / 회원가입
+     1. 메인 / 로그인
 ============================================================ -->
 <section class="screen active" id="screen-auth">
   <div class="auth">
     <div class="auth-brand">
+      <div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div>
+      <div class="bg-dots"></div>
+
       <div class="logo"><span class="logo-mark">S</span> Sanda Proto</div>
-      <h1>노드를 연결하고,<br>흐름을 애니메이션으로<br>보여주는<br>프로토타이핑 툴</h1>
+      <h1>노드를 연결하고,<br>흐름을 <span class="grad-text">애니메이션</span>으로<br>보여주는 프로토타이핑 툴</h1>
       <p>화면과 객체를 노드로 배치하고 연결한 뒤, 아이콘이 경로를 따라 움직이는 시각화 애니메이션까지 한 문서에서 만들고 실행할 수 있습니다.</p>
       <div class="auth-feats">
         <ul>
-          <li><span>⬡</span> N:M 노드 연결과 그룹화</li>
-          <li><span>▶</span> 연결선과 다른 커스텀 애니메이션 경로</li>
-          <li><span>▣</span> 이미지·SVG 붙여넣기와 PNG/SVG/PDF 내보내기</li>
+          <li><span class="feat-ic">⬡</span> N:M 노드 연결과 그룹화</li>
+          <li><span class="feat-ic">▶</span> 연결선과 다른 커스텀 애니메이션 경로</li>
+          <li><span class="feat-ic">▣</span> 이미지·SVG 붙여넣기와 PNG/SVG/PDF 내보내기</li>
         </ul>
       </div>
       <div class="auth-visual">
-        <!-- 브랜드 목업 다이어그램 -->
-        <svg viewBox="0 0 460 110" width="100%" aria-hidden="true">
+        <svg viewBox="0 0 460 112" width="100%" aria-hidden="true">
           <defs>
             <marker id="bh" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#a5b4fc"/></marker>
+            <marker id="bhT" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#5eead4"/></marker>
+            <linearGradient id="brandNode" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="1" stop-color="#ffffff" stop-opacity=".08"/>
+            </linearGradient>
           </defs>
-          <rect x="6" y="34" width="96" height="42" rx="10" fill="rgba(255,255,255,.16)" stroke="#a5b4fc"/>
-          <text x="54" y="60" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">시작</text>
-          <rect x="172" y="18" width="120" height="42" rx="10" fill="rgba(255,255,255,.16)" stroke="#a5b4fc"/>
-          <text x="232" y="44" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">로그인 화면</text>
-          <rect x="172" y="72" width="120" height="42" rx="10" fill="rgba(255,255,255,.16)" stroke="#a5b4fc"/>
-          <text x="232" y="98" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">회원가입</text>
-          <rect x="352" y="34" width="102" height="42" rx="10" fill="#fff"/>
-          <text x="403" y="60" text-anchor="middle" fill="#3730a3" font-size="14" font-weight="800">성공 페이지</text>
+          <g class="float-a">
+            <rect x="6" y="36" width="96" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc"/>
+            <text x="54" y="62" text-anchor="middle" fill="#fff" font-size="14" font-weight="750">시작</text>
+          </g>
+          <g class="float-b">
+            <rect x="172" y="16" width="122" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc"/>
+            <text x="233" y="42" text-anchor="middle" fill="#fff" font-size="14" font-weight="750">로그인 화면</text>
+          </g>
+          <g class="float-c">
+            <rect x="172" y="70" width="122" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc"/>
+            <text x="233" y="96" text-anchor="middle" fill="#fff" font-size="14" font-weight="750">회원가입</text>
+          </g>
+          <g class="float-b">
+            <rect x="352" y="36" width="104" height="42" rx="12" fill="#fff"/>
+            <text x="404" y="62" text-anchor="middle" fill="#3730a3" font-size="14" font-weight="850">성공 페이지</text>
+          </g>
           <path d="M102,55 L172,39" stroke="#a5b4fc" stroke-width="2" marker-end="url(#bh)"/>
-          <path d="M102,55 L172,93" stroke="#a5b4fc" stroke-width="2" marker-end="url(#bh)"/>
-          <path d="M292,93 C330,93 330,55 352,55" stroke="#5eead4" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#bh)"/>
+          <path d="M102,59 L172,91" stroke="#a5b4fc" stroke-width="2" marker-end="url(#bh)"/>
+          <path d="M294,91 C332,91 332,57 352,57" stroke="#5eead4" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#bhT)"/>
         </svg>
       </div>
     </div>
@@ -405,10 +506,10 @@
       <article class="doc-card">
         <div class="doc-thumb">
           <svg viewBox="0 0 280 110" width="240" aria-hidden="true">
-            <rect x="8" y="38" width="56" height="30" rx="7" fill="#eef2ff" stroke="#4f46e5"/><text x="36" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#3730a3">시작</text>
-            <rect x="102" y="14" width="78" height="30" rx="7" fill="#fff" stroke="#4f46e5"/><text x="141" y="33" text-anchor="middle" font-size="11" fill="#162033">로그인</text>
-            <rect x="102" y="66" width="78" height="30" rx="7" fill="#fff" stroke="#4f46e5"/><text x="141" y="85" text-anchor="middle" font-size="11" fill="#162033">회원가입</text>
-            <rect x="214" y="38" width="58" height="30" rx="7" fill="#4f46e5"/><text x="243" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">성공</text>
+            <rect x="8" y="38" width="56" height="30" rx="9" fill="#eef2ff" stroke="#4f46e5"/><text x="36" y="57" text-anchor="middle" font-size="11" font-weight="750" fill="#3730a3">시작</text>
+            <rect x="102" y="14" width="78" height="30" rx="9" fill="#fff" stroke="#4f46e5"/><text x="141" y="33" text-anchor="middle" font-size="11" fill="#162033">로그인</text>
+            <rect x="102" y="66" width="78" height="30" rx="9" fill="#fff" stroke="#4f46e5"/><text x="141" y="85" text-anchor="middle" font-size="11" fill="#162033">회원가입</text>
+            <rect x="214" y="38" width="58" height="30" rx="9" fill="#4f46e5"/><text x="243" y="57" text-anchor="middle" font-size="11" font-weight="750" fill="#fff">성공</text>
             <path d="M64,50 L102,32 M64,56 L102,78 M180,29 L214,48 M180,84 C200,84 200,62 214,59" stroke="#94a3b8" fill="none"/>
           </svg>
         </div>
@@ -423,10 +524,10 @@
       <article class="doc-card">
         <div class="doc-thumb">
           <svg viewBox="0 0 280 110" width="240" aria-hidden="true">
-            <rect x="20" y="38" width="64" height="30" rx="7" fill="#fff" stroke="#0d9488"/><text x="52" y="57" text-anchor="middle" font-size="11" fill="#162033">온보딩</text>
-            <rect x="120" y="18" width="64" height="30" rx="7" fill="#ccfbf1" stroke="#0d9488"/><text x="152" y="37" text-anchor="middle" font-size="11" fill="#134e4a">튜토리얼</text>
-            <rect x="120" y="66" width="64" height="30" rx="7" fill="#fff" stroke="#0d9488"/><text x="152" y="85" text-anchor="middle" font-size="11" fill="#162033">권한 안내</text>
-            <rect x="214" y="38" width="56" height="30" rx="7" fill="#0d9488"/><text x="242" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">홈</text>
+            <rect x="20" y="38" width="64" height="30" rx="9" fill="#fff" stroke="#0d9488"/><text x="52" y="57" text-anchor="middle" font-size="11" fill="#162033">온보딩</text>
+            <rect x="120" y="18" width="64" height="30" rx="9" fill="#ccfbf1" stroke="#0d9488"/><text x="152" y="37" text-anchor="middle" font-size="11" fill="#134e4a">튜토리얼</text>
+            <rect x="120" y="66" width="64" height="30" rx="9" fill="#fff" stroke="#0d9488"/><text x="152" y="85" text-anchor="middle" font-size="11" fill="#162033">권한 안내</text>
+            <rect x="214" y="38" width="56" height="30" rx="9" fill="#0d9488"/><text x="242" y="57" text-anchor="middle" font-size="11" font-weight="750" fill="#fff">홈</text>
             <path d="M84,50 C100,40 104,34 120,32 M84,56 C100,68 104,76 120,79 M184,36 L214,48 M184,80 C200,74 202,62 214,58" stroke="#94a3b8" fill="none"/>
           </svg>
         </div>
@@ -441,9 +542,9 @@
       <article class="doc-card">
         <div class="doc-thumb">
           <svg viewBox="0 0 280 110" width="240" aria-hidden="true">
-            <rect x="24" y="38" width="70" height="30" rx="7" fill="#fff" stroke="#d97706"/><text x="59" y="57" text-anchor="middle" font-size="11" fill="#162033">장바구니</text>
-            <rect x="128" y="38" width="70" height="30" rx="7" fill="#fef3c7" stroke="#d97706"/><text x="163" y="57" text-anchor="middle" font-size="11" fill="#78350f">결제 (외부)</text>
-            <rect x="222" y="38" width="52" height="30" rx="7" fill="#fff" stroke="#d97706"/><text x="248" y="57" text-anchor="middle" font-size="11" fill="#162033">완료</text>
+            <rect x="24" y="38" width="70" height="30" rx="9" fill="#fff" stroke="#d97706"/><text x="59" y="57" text-anchor="middle" font-size="11" fill="#162033">장바구니</text>
+            <rect x="128" y="38" width="70" height="30" rx="9" fill="#fef3c7" stroke="#d97706"/><text x="163" y="57" text-anchor="middle" font-size="11" fill="#78350f">결제 (외부)</text>
+            <rect x="222" y="38" width="52" height="30" rx="9" fill="#fff" stroke="#d97706"/><text x="248" y="57" text-anchor="middle" font-size="11" fill="#162033">완료</text>
             <path d="M94,53 L128,53 M198,53 L222,53" stroke="#94a3b8"/>
           </svg>
         </div>
@@ -469,8 +570,8 @@
       <span class="saved">저장됨</span>
       <span class="ws-select">프로토타입 실험실 ▾</span>
       <div class="spacer" style="flex:1"></div>
-      <button type="button" class="btn ghost sm" id="btnEditMode" data-go="editor">✎ 편집</button>
-      <button type="button" class="btn primary sm" data-go="preview">▶ 프리뷰</button>
+      <button type="button" class="btn ghost sm hidden" id="btnEditMode" data-go="editor">✎ 편집으로 돌아가기</button>
+      <button type="button" class="btn primary sm" id="btnPreviewMode" data-go="preview">▶ 프리뷰</button>
       <div class="export-wrap">
         <button type="button" class="btn ghost sm" id="btnExport">내보내기 ▾</button>
         <div class="export-menu hidden" id="exportMenu">
@@ -499,80 +600,162 @@
 
       <!-- 캔버스 -->
       <main class="canvas-wrap">
-        <div class="preview-banner"><span class="dot"></span> 프리뷰 모드 — 편집 도구는 숨겨지고 애니메이션만 재생됩니다 (목업)</div>
+        <div class="dotgrid"></div>
+        <div class="preview-banner"><span class="dot"></span> 프리뷰 모드 — 아래 컨트롤이나 단계 목록을 클릭해 흐름을 진행하세요</div>
 
         <svg class="canvas-svg" viewBox="0 0 980 600" preserveAspectRatio="xMidYMid meet" aria-label="다이어그램 목업 캔버스">
           <defs>
-            <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="3.2" orient="auto"><path d="M0,0 L9,3.2 L0,6.4 Z" fill="#64748b"/></marker>
-            <marker id="arrowTeal" markerWidth="9" markerHeight="9" refX="8" refY="3.2" orient="auto"><path d="M0,0 L9,3.2 L0,6.4 Z" fill="#0d9488"/></marker>
+            <marker id="arrow" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M1,1 L11,6 L1,11 Z" fill="#6366f1"/></marker>
+            <marker id="arrowTeal" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M1,1 L11,6 L1,11 Z" fill="#0d9488"/></marker>
+            <linearGradient id="gradIndigo" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#818cf8"/><stop offset=".55" stop-color="#6366f1"/><stop offset="1" stop-color="#8b5cf6"/>
+            </linearGradient>
+            <linearGradient id="gradTeal" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#0d9488"/>
+            </linearGradient>
+            <linearGradient id="gradDark" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/>
+            </linearGradient>
+            <linearGradient id="nodeWhite" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f6f8ff"/>
+            </linearGradient>
+            <linearGradient id="edgeGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#818cf8"/><stop offset=".55" stop-color="#94a3b8"/><stop offset="1" stop-color="#2dd4bf"/>
+            </linearGradient>
+            <filter id="softShadow" x="-40%" y="-40%" width="180%" height="180%">
+              <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#312e81" flood-opacity="0.16"/>
+            </filter>
           </defs>
 
           <!-- 그룹 영역 -->
-          <rect x="365" y="118" width="270" height="326" rx="18" fill="rgba(79,70,229,.05)" stroke="#818cf8" stroke-width="1.6" stroke-dasharray="7 5"/>
-          <rect x="381" y="102" width="150" height="28" rx="14" fill="#eef2ff" stroke="#c7d2fe"/>
-          <text x="456" y="121" text-anchor="middle" font-size="13" font-weight="700" fill="#4338ca">그룹 · 인증 관련 화면</text>
+          <rect x="365" y="118" width="270" height="326" rx="20" fill="rgba(99,102,241,.055)" stroke="#818cf8" stroke-width="1.6" stroke-dasharray="7 5"/>
+          <g filter="url(#softShadow)">
+            <rect x="379" y="102" width="158" height="29" rx="14.5" fill="#ffffff" stroke="#c7d2fe"/>
+          </g>
+          <text x="458" y="121" text-anchor="middle" font-size="13" font-weight="800" fill="#4338ca">그룹 · 인증 관련 화면</text>
 
           <!-- 연결선 -->
-          <path d="M178,272 C205,272 205,205 232,205" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-          <path d="M405,205 L470,205" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-          <path d="M405,205 C410,205 405,338 405,338" fill="none" stroke="#64748b" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-          <path d="M578,205 C622,205 622,205 662,205" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-          <path d="M578,338 C650,338 650,250 690,232" fill="none" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
-          <path d="M725,268 C725,320 725,330 725,372" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-          <text x="380" y="301" font-size="12" fill="#64748b">양방향</text>
+          <path class="edge-flow" d="M178,272 C205,272 205,205 232,205" fill="none" stroke="url(#edgeGrad)" stroke-width="2.6" marker-end="url(#arrow)"/>
+          <path class="edge-flow" d="M405,205 L470,205" fill="none" stroke="url(#edgeGrad)" stroke-width="2.6" marker-end="url(#arrow)"/>
+          <path d="M405,205 C410,205 405,338 405,338" fill="none" stroke="#818cf8" stroke-width="2.6" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <path class="edge-flow" d="M578,205 C622,205 622,205 662,205" fill="none" stroke="url(#edgeGrad)" stroke-width="2.6" marker-end="url(#arrow)"/>
+          <path class="edge-flow" d="M578,338 C650,338 650,250 690,232" fill="none" stroke="#94a3b8" stroke-width="2.4" marker-end="url(#arrow)"/>
+          <path class="edge-flow" d="M725,268 C725,320 725,330 725,374" fill="none" stroke="url(#edgeGrad)" stroke-width="2.6" marker-end="url(#arrow)"/>
+          <rect x="356" y="283" width="52" height="20" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+          <text x="382" y="297" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4f46e5">양방향</text>
 
           <!-- 커스텀 애니메이션 경로 -->
-          <path id="animPath" d="M120,300 C170,300 190,205 230,205 L405,205 C405,338 405,338 405,338 L578,338 C640,338 640,232 690,232" fill="none" stroke="#0d9488" stroke-width="2.4" stroke-dasharray="8 6" opacity=".65"/>
-          <text x="562" y="364" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f766e">커스텀 경로 A → B → D → E</text>
+          <path id="animPath" class="anim-route" d="M178,299 C190,250 205,205 232,205 L405,205 C405,270 405,315 405,349 L470,349 C560,349 610,208 662,208" fill="none" stroke="url(#gradTeal)" stroke-width="3" marker-end="url(#arrowTeal)" opacity=".8"/>
+          <g filter="url(#softShadow)">
+            <rect x="468" y="358" width="196" height="27" rx="13.5" fill="#f0fdfa" stroke="#99f6e4"/>
+          </g>
+          <text x="566" y="376" text-anchor="middle" font-size="12.5" font-weight="800" fill="#0f766e">커스텀 경로 A → B → D → E</text>
 
           <!-- 노드: 시작 -->
-          <rect x="58" y="262" width="120" height="62" rx="31" fill="#162033"/>
-          <text x="118" y="299" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">시작</text>
+          <g filter="url(#softShadow)">
+            <rect x="56" y="262" width="122" height="64" rx="32" fill="url(#gradDark)"/>
+          </g>
+          <circle cx="82" cy="294" r="5" fill="#2dd4bf"/>
+          <text x="124" y="300" text-anchor="middle" font-size="15.5" font-weight="850" fill="#fff">시작</text>
 
           <!-- 노드: 로그인 화면 (URL + 이미지) -->
-          <rect x="232" y="164" width="173" height="82" rx="13" fill="#fff" stroke="#4f46e5" stroke-width="2.2"/>
-          <rect x="248" y="182" width="30" height="30" rx="8" fill="#eef2ff"/>
-          <path d="M254,206 L264,194 L271,202 L276,197 L283,206 Z" fill="#818cf8"/>
-          <text x="288" y="196" font-size="15" font-weight="800" fill="#162033">로그인 화면</text>
-          <text x="288" y="217" font-size="12" fill="#667085">이미지 · 텍스트 노드</text>
-          <rect x="248" y="222" width="141" height="17" rx="8.5" fill="#f1f3f9"/>
-          <text x="256" y="234" font-size="11" fill="#475467">&#128279; example.com/login</text>
+          <g filter="url(#softShadow)">
+            <rect x="232" y="162" width="173" height="86" rx="17" fill="url(#nodeWhite)" stroke="#6366f1" stroke-width="2.2"/>
+          </g>
+          <rect x="248" y="180" width="32" height="32" rx="10" fill="url(#gradIndigo)"/>
+          <path d="M254,206 L264,193 L271,201 L276,196 L284,206 Z" fill="#fff"/>
+          <text x="290" y="197" font-size="15.5" font-weight="850" fill="#162033">로그인 화면</text>
+          <text x="290" y="218" font-size="12" fill="#667085">이미지 · 텍스트 노드</text>
+          <rect x="248" y="222" width="141" height="18" rx="9" fill="#eef2ff"/>
+          <text x="257" y="235" font-size="11" font-weight="700" fill="#4f46e5">&#128279; example.com/login</text>
 
           <!-- 노드: 인증 처리 (그룹) -->
-          <rect x="470" y="164" width="108" height="82" rx="13" fill="#fff" stroke="#4f46e5" stroke-width="1.8"/>
-          <circle cx="492" cy="192" r="10" fill="none" stroke="#4f46e5" stroke-width="2"/>
-          <text x="510" y="197" font-size="14.5" font-weight="800" fill="#162033">인증 처리</text>
-          <text x="486" y="222" font-size="12" fill="#667085">SVG 아이콘 노드</text>
-          <text x="486" y="240" font-size="12" fill="#667085">(&lt;/&gt; 코드 붙여넣기)</text>
+          <g filter="url(#softShadow)">
+            <rect x="470" y="164" width="108" height="82" rx="17" fill="url(#nodeWhite)" stroke="#6366f1" stroke-width="1.8"/>
+          </g>
+          <rect x="484" y="180" width="28" height="28" rx="9" fill="#eef2ff" stroke="#c7d2fe"/>
+          <circle cx="498" cy="194" r="8" fill="none" stroke="#4f46e5" stroke-width="2"/>
+          <circle cx="498" cy="194" r="2.6" fill="#4f46e5"/>
+          <text x="520" y="198" font-size="14.5" font-weight="850" fill="#162033">인증</text>
+          <text x="486" y="228" font-size="12" fill="#667085">SVG 아이콘 노드</text>
+          <text x="486" y="244" font-size="11.5" fill="#98a2b3">(&lt;/&gt; 코드 붙여넣기)</text>
 
           <!-- 노드: 회원가입 화면 (그룹) -->
-          <rect x="350" y="318" width="110" height="62" rx="13" fill="#fff" stroke="#4f46e5" stroke-width="1.8"/>
-          <text x="405" y="346" text-anchor="middle" font-size="14.5" font-weight="800" fill="#162033">회원가입</text>
-          <text x="405" y="366" text-anchor="middle" font-size="12" fill="#667085">텍스트 노드</text>
+          <g filter="url(#softShadow)">
+            <rect x="350" y="318" width="110" height="62" rx="17" fill="url(#nodeWhite)" stroke="#6366f1" stroke-width="1.8"/>
+          </g>
+          <text x="405" y="347" text-anchor="middle" font-size="14.5" font-weight="850" fill="#162033">회원가입</text>
+          <text x="405" y="367" text-anchor="middle" font-size="12" fill="#667085">텍스트 노드</text>
 
           <!-- 노드: 성공 페이지 -->
-          <rect x="662" y="172" width="128" height="72" rx="13" fill="#4f46e5"/>
-          <text x="726" y="204" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">성공 페이지</text>
-          <text x="726" y="226" text-anchor="middle" font-size="12" fill="#c7d2fe">주요 도착 화면</text>
+          <g filter="url(#softShadow)">
+            <rect x="662" y="172" width="128" height="72" rx="17" fill="url(#gradIndigo)"/>
+          </g>
+          <circle cx="766" cy="192" r="11" fill="rgba(255,255,255,.24)"/>
+          <path d="M760,192 L765,197 L773,187" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="720" y="206" text-anchor="middle" font-size="15.5" font-weight="850" fill="#fff">성공 페이지</text>
+          <text x="726" y="228" text-anchor="middle" font-size="12" fill="#e0e7ff">주요 도착 화면</text>
 
           <!-- 노드: 외부 결제 (URL) -->
-          <rect x="662" y="374" width="128" height="72" rx="13" fill="#fff" stroke="#0d9488" stroke-width="2"/>
-          <text x="726" y="405" text-anchor="middle" font-size="14.5" font-weight="800" fill="#134e4a">외부 결제</text>
-          <rect x="678" y="416" width="96" height="17" rx="8.5" fill="#ccfbf1"/>
-          <text x="726" y="428" text-anchor="middle" font-size="11" fill="#0f766e">pay.example.com ↗</text>
+          <g filter="url(#softShadow)">
+            <rect x="662" y="374" width="128" height="74" rx="17" fill="url(#nodeWhite)" stroke="#0d9488" stroke-width="2.2"/>
+          </g>
+          <rect x="678" y="388" width="28" height="28" rx="9" fill="#ccfbf1"/>
+          <text x="692" y="407" text-anchor="middle" font-size="13" font-weight="900" fill="#0f766e">↗</text>
+          <text x="726" y="407" text-anchor="middle" font-size="14.5" font-weight="850" fill="#134e4a" dx="14">외부 결제</text>
+          <rect x="678" y="422" width="96" height="17" rx="8.5" fill="#f0fdfa" stroke="#99f6e4"/>
+          <text x="726" y="434" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">pay.example.com</text>
 
-          <!-- 애니메이션 이동체 -->
-          <g>
-            <circle r="13" fill="#0d9488" stroke="#fff" stroke-width="3"/>
-            <text dy="4.5" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">▶</text>
-            <animateMotion dur="7s" repeatCount="indefinite" rotate="0">
-              <mpath href="#animPath"/>
-            </animateMotion>
+          <!-- 애니메이션 이동체 (단계별 진행) -->
+          <g id="moveIcon">
+            <circle r="13" fill="none" stroke="#14b8a6" stroke-width="2" opacity=".7">
+              <animate attributeName="r" values="13;24" dur="1.6s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values=".7;0" dur="1.6s" repeatCount="indefinite"/>
+            </circle>
+            <circle r="14" fill="url(#gradTeal)" stroke="#fff" stroke-width="3"/>
+            <path d="M-4,-6 L7,0 L-4,6 Z" fill="#fff"/>
           </g>
         </svg>
 
+        <!-- 단계 목록 (프리뷰) -->
+        <aside class="step-list-card" aria-label="애니메이션 단계">
+          <h4>단계별 진행</h4>
+          <p>각 단계를 클릭하면 아이콘이 해당 위치까지 이동합니다.</p>
+          <button type="button" class="step-item on" data-step="0">
+            <span class="num">1</span>
+            <span><b>출발 준비</b><span>시작 노드에서 출발합니다</span></span>
+          </button>
+          <button type="button" class="step-item" data-step="1">
+            <span class="num">2</span>
+            <span><b>로그인 화면 도착</b><span>시작 → 로그인 화면</span></span>
+          </button>
+          <button type="button" class="step-item" data-step="2">
+            <span class="num">3</span>
+            <span><b>회원가입 화면 경유</b><span>로그인 → 회원가입 (양방향)</span></span>
+          </button>
+          <button type="button" class="step-item" data-step="3">
+            <span class="num">4</span>
+            <span><b>성공 페이지 도착</b><span>회원가입 → 성공 페이지</span></span>
+          </button>
+        </aside>
+
+        <!-- 단계 컨트롤 (프리뷰) -->
+        <div class="step-controls" aria-label="애니메이션 단계 컨트롤">
+          <button type="button" class="ctl-btn" id="btnStepFirst">처음부터</button>
+          <button type="button" class="ctl-btn" id="btnStepPrev">◀ 이전</button>
+          <div class="now"><b id="stepNowTitle">출발 준비</b><span id="stepNowCount">1 / 4 단계</span></div>
+          <button type="button" class="ctl-btn next" id="btnStepNext">다음 단계 ▶</button>
+          <div class="divider-v"></div>
+          <div class="speed-group dark" aria-label="애니메이션 속도">
+            <button type="button" class="speed-btn" data-speed="0.5">0.5×</button>
+            <button type="button" class="speed-btn on" data-speed="1">1×</button>
+            <button type="button" class="speed-btn" data-speed="1.5">1.5×</button>
+            <button type="button" class="speed-btn" data-speed="2">2×</button>
+          </div>
+        </div>
+
         <div class="zoom"><button type="button">−</button><span>100%</span><button type="button">+</button></div>
-        <div class="canvas-hint">이 캔버스는 디자인 목업입니다 · 노드 이동/편집 기능은 구현하지 않음</div>
+        <div class="canvas-hint">디자인 목업 · 프리뷰에서 단계별 진행과 속도를 확인할 수 있습니다</div>
       </main>
 
       <!-- 우측 속성 패널 -->
@@ -630,15 +813,15 @@
 
           <div class="anim-item">
             <button type="button" class="play" title="개별 재생 (목업)">▶</button>
-            <div><b>로그인까지 이동</b><span>개별 · A → B · 2초</span></div>
+            <div><b>로그인까지 이동</b><span>개별 · 시작 → 로그인 · 2초</span></div>
           </div>
           <div class="anim-item">
             <button type="button" class="play" title="개별 재생 (목업)">▶</button>
-            <div><b>인증 후 성공으로</b><span>개별 · B → C → E · 연결선 경로</span></div>
+            <div><b>인증 후 성공으로</b><span>개별 · 로그인 → 인증 → 성공 · 연결선 경로</span></div>
           </div>
           <div class="anim-item">
             <button type="button" class="play" title="개별 재생 (목업)">▶</button>
-            <div><b>회원가입 경유 성공</b><span>개별 · A → B → D → E · 커스텀 경로</span></div>
+            <div><b>회원가입 경유 성공</b><span>개별 · 시작 → 로그인 → 회원가입 → 성공 · 커스텀 경로</span></div>
           </div>
 
           <h4>애니메이션 조합</h4>
@@ -651,8 +834,16 @@
             <div><b>전체 흐름 데모 (순차)</b><span>조합 · 애니메이션 3개 전체 재생</span></div>
           </div>
 
-          <button type="button" class="btn primary sm" style="width:100%">+ 새 애니메이션 만들기</button>
-          <p class="desc" style="margin-top:12px">재생 버튼은 목업이므로 실제 애니메이션 시작 조건은 구현하지 않았습니다.</p>
+          <h4>단계별 진행 및 속도</h4>
+          <p class="desc">프리뷰에서 다음/이전 버튼이나 단계 목록을 클릭해 아이콘을 단계별로 이동시킬 수 있습니다. 아래 속도는 프리뷰 이동 속도에 적용됩니다.</p>
+          <div class="speed-group" aria-label="애니메이션 속도">
+            <button type="button" class="speed-btn" data-speed="0.5">0.5×</button>
+            <button type="button" class="speed-btn on" data-speed="1">1×</button>
+            <button type="button" class="speed-btn" data-speed="1.5">1.5×</button>
+            <button type="button" class="speed-btn" data-speed="2">2×</button>
+          </div>
+          <button type="button" class="btn teal sm" style="width:100%;margin-top:13px" data-go="preview">▶ 프리뷰에서 단계별 진행 보기</button>
+          <button type="button" class="btn ghost sm" style="width:100%;margin-top:9px">+ 새 애니메이션 만들기</button>
         </div>
       </aside>
     </div>
@@ -669,44 +860,140 @@
 </section>
 
 <script>
-  // 목업 전용: 화면(페이지) 전환만 담당합니다. 세부 기능은 구현하지 않았습니다.
+  // 목업 전용 스크립트: 페이지 이동, 탭/메뉴 토글, 프리뷰 단계별 애니메이션 시연만 담당합니다.
   var navButtons = document.querySelectorAll('.page-nav button');
   var editorRoot = document.getElementById('editorRoot');
+  var btnEditMode = document.getElementById('btnEditMode');
+  var btnPreviewMode = document.getElementById('btnPreviewMode');
 
+  /* ---------- 단계별 애니메이션 ---------- */
+  var animPath = document.getElementById('animPath');
+  var moveIcon = document.getElementById('moveIcon');
+  var steps = [
+    { title: '출발 준비', at: 0 },
+    { title: '로그인 화면 도착', at: 0.15 },
+    { title: '회원가입 화면 경유', at: 0.66 },
+    { title: '성공 페이지 도착', at: 0.995 }
+  ];
+  var currentStep = 0;
+  var currentLen = null;
+  var speed = 1;
+  var animToken = 0;
+  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function placeAtLength(len){
+    try {
+      var p = animPath.getPointAtLength(len);
+      moveIcon.setAttribute('transform', 'translate(' + p.x + ' ' + p.y + ')');
+      currentLen = len;
+    } catch (e) { /* 목업: 경로를 구할 수 없으면 무시 */ }
+  }
+
+  function updateStepUI(){
+    document.querySelectorAll('.step-item').forEach(function(el, i){
+      el.classList.toggle('on', i === currentStep);
+      el.classList.toggle('done', i < currentStep);
+      var num = el.querySelector('.num');
+      if (num) num.textContent = i < currentStep ? '✓' : String(i + 1);
+    });
+    var titleEl = document.getElementById('stepNowTitle');
+    var countEl = document.getElementById('stepNowCount');
+    if (titleEl) titleEl.textContent = steps[currentStep].title;
+    if (countEl) countEl.textContent = (currentStep + 1) + ' / ' + steps.length + ' 단계';
+    var prevBtn = document.getElementById('btnStepPrev');
+    var nextBtn = document.getElementById('btnStepNext');
+    if (prevBtn) prevBtn.disabled = currentStep === 0;
+    if (nextBtn) nextBtn.disabled = currentStep === steps.length - 1;
+  }
+
+  function animateToStep(idx){
+    idx = Math.max(0, Math.min(steps.length - 1, idx));
+    if (currentLen === null) placeAtLength(animPath.getTotalLength() * steps[currentStep].at);
+    var startLen = currentLen;
+    currentStep = idx;
+    updateStepUI();
+    var targetLen = animPath.getTotalLength() * steps[idx].at;
+    var dist = Math.abs(targetLen - startLen);
+    if (reducedMotion || dist < 1) { placeAtLength(targetLen); return; }
+    var duration = Math.min(1800, Math.max(450, dist * 3.4 / speed));
+    var token = ++animToken;
+    var startedAt = null;
+    function frame(ts){
+      if (token !== animToken) return;
+      if (!startedAt) startedAt = ts;
+      var t = Math.min(1, (ts - startedAt) / duration);
+      var eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      placeAtLength(startLen + (targetLen - startLen) * eased);
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function setSpeed(v){
+    speed = parseFloat(v) || 1;
+    document.querySelectorAll('.speed-btn').forEach(function(b){
+      b.classList.toggle('on', parseFloat(b.getAttribute('data-speed')) === speed);
+    });
+  }
+
+  document.querySelectorAll('.speed-btn').forEach(function(b){
+    b.addEventListener('click', function(){ setSpeed(b.getAttribute('data-speed')); });
+  });
+  document.querySelectorAll('.step-item').forEach(function(el){
+    el.addEventListener('click', function(){ animateToStep(parseInt(el.getAttribute('data-step'), 10)); });
+  });
+  var btnNext = document.getElementById('btnStepNext');
+  var btnPrev = document.getElementById('btnStepPrev');
+  var btnFirst = document.getElementById('btnStepFirst');
+  if (btnNext) btnNext.addEventListener('click', function(){ animateToStep(currentStep + 1); });
+  if (btnPrev) btnPrev.addEventListener('click', function(){ animateToStep(currentStep - 1); });
+  if (btnFirst) btnFirst.addEventListener('click', function(){ animateToStep(0); });
+  if (moveIcon) moveIcon.addEventListener('click', function(){
+    if (editorRoot.classList.contains('preview')) animateToStep(currentStep + 1);
+  });
+
+  // 초기 위치 (시작 지점)
+  placeAtLength(animPath.getTotalLength() * steps[0].at);
+  updateStepUI();
+
+  /* ---------- 페이지 이동 ---------- */
   function showScreen(name){
     document.querySelectorAll('.screen').forEach(function(s){ s.classList.remove('active'); });
     var target = document.getElementById('screen-' + name);
     if (target) target.classList.add('active');
-
     navButtons.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-go') === name); });
     window.scrollTo(0, 0);
   }
 
-  function go(name, mode){
-    if (name === 'editor'){
-      editorRoot.classList.toggle('preview', mode === 'preview');
-      showScreen('editor');
-      document.getElementById('btnEditMode').classList.toggle('hidden', mode !== 'preview');
-    } else if (name === 'preview'){
+  function go(name){
+    if (name === 'preview'){
       editorRoot.classList.add('preview');
-      document.getElementById('btnEditMode').classList.remove('hidden');
+      btnEditMode.classList.remove('hidden');
+      btnPreviewMode.classList.add('hidden');
       showScreen('editor');
+      if (currentLen === null) placeAtLength(animPath.getTotalLength() * steps[currentStep].at);
+      animateToStep(0);
+      navButtons.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-go') === 'preview'); });
+    } else if (name === 'editor'){
+      editorRoot.classList.remove('preview');
+      btnEditMode.classList.add('hidden');
+      btnPreviewMode.classList.remove('hidden');
+      showScreen('editor');
+      if (currentLen === null) placeAtLength(animPath.getTotalLength() * steps[currentStep].at);
     } else {
       showScreen(name);
     }
   }
 
   document.querySelectorAll('[data-go]').forEach(function(el){
-    if (el.classList.contains('page-nav')) return;
-    el.addEventListener('click', function(){
-      go(el.getAttribute('data-go'), el.getAttribute('data-go') === 'preview' ? 'preview' : 'edit');
-    });
+    if (el.closest && el.closest('.page-nav')) return;
+    el.addEventListener('click', function(){ go(el.getAttribute('data-go')); });
   });
   navButtons.forEach(function(b){
     b.addEventListener('click', function(){ go(b.getAttribute('data-go')); });
   });
 
-  // 로그인 / 회원가입 탭 전환 (목업)
+  /* 로그인 / 회원가입 탭 */
   var tabLogin = document.getElementById('tab-login');
   var tabSignup = document.getElementById('tab-signup');
   tabLogin.addEventListener('click', function(){
@@ -720,7 +1007,7 @@
     document.getElementById('form-login').classList.add('hidden');
   });
 
-  // 내보내기 메뉴 토글 (목업)
+  /* 내보내기 메뉴 */
   var btnExport = document.getElementById('btnExport');
   var exportMenu = document.getElementById('exportMenu');
   btnExport.addEventListener('click', function(){ exportMenu.classList.toggle('hidden'); });
@@ -728,21 +1015,22 @@
     b.addEventListener('click', function(){ exportMenu.classList.add('hidden'); });
   });
 
-  // 속성 / 애니메이션 탭 전환 (목업)
+  /* 속성 / 애니메이션 탭 */
   var tabProps = document.getElementById('inspTabProps');
   var tabAnim = document.getElementById('inspTabAnim');
-  tabProps.addEventListener('click', function(){
-    tabProps.classList.add('on'); tabAnim.classList.remove('on');
-    document.getElementById('panelProps').classList.remove('hidden');
-    document.getElementById('panelAnim').classList.add('hidden');
-  });
   tabAnim.addEventListener('click', function(){
+    if (editorRoot.classList.contains('preview')) return;
     tabAnim.classList.add('on'); tabProps.classList.remove('on');
     document.getElementById('panelAnim').classList.remove('hidden');
     document.getElementById('panelProps').classList.add('hidden');
   });
+  tabProps.addEventListener('click', function(){
+    if (editorRoot.classList.contains('preview')) return;
+    tabProps.classList.add('on'); tabAnim.classList.remove('on');
+    document.getElementById('panelProps').classList.remove('hidden');
+    document.getElementById('panelAnim').classList.add('hidden');
+  });
 
-  // 폼 제출 방지 (목업)
   document.querySelectorAll('form').forEach(function(f){
     f.addEventListener('submit', function(e){ e.preventDefault(); });
   });
