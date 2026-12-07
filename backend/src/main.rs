@@ -377,7 +377,7 @@ fn comprehensive_test_diagram() -> Value {
             { "id": "t-b2", "type": "text", "title": "받기 1", "text": "", "url": "", "x": 800, "y": 120, "w": 180, "h": 96, "z": 8, "groupId": null, "icon": "1" },
             { "id": "t-b3", "type": "text", "title": "받기 2", "text": "", "url": "", "x": 800, "y": 240, "w": 180, "h": 96, "z": 9, "groupId": null, "icon": "2" },
             { "id": "t-b4", "type": "text", "title": "받기 3", "text": "", "url": "", "x": 560, "y": 240, "w": 180, "h": 96, "z": 10, "groupId": null, "icon": "3" },
-            { "id": "t-u1", "type": "icon", "title": "외부 링크", "text": "프리뷰에서 클릭해 이동", "url": "https://example.com", "x": 560, "y": 360, "w": 200, "h": 96, "z": 11, "groupId": null, "icon": "↗" },
+            { "id": "t-u1", "type": "link", "title": "외부 링크", "text": "프리뷰에서 클릭해 이동", "url": "https://example.com", "x": 560, "y": 360, "w": 200, "h": 96, "z": 11, "groupId": null, "icon": "↗" },
             { "id": "t-sec-c", "type": "text", "title": "C. 그룹과 겹침", "text": "그룹 상자 드래그·앞뒤 순서", "url": "", "x": 1040, "y": 40, "w": 380, "h": 56, "z": 12, "groupId": null, "icon": "C" },
             { "id": "t-c1", "type": "text", "title": "그룹 노드 1", "text": "", "url": "", "x": 1040, "y": 120, "w": 180, "h": 96, "z": 13, "groupId": "t-g1", "icon": "1" },
             { "id": "t-c2", "type": "text", "title": "그룹 노드 2", "text": "", "url": "", "x": 1240, "y": 120, "w": 180, "h": 96, "z": 14, "groupId": "t-g1", "icon": "2" },

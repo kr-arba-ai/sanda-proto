@@ -17,6 +17,7 @@ import type {
 import { uid } from './types';
 
 // 무한 캔버스: 좌표계는 무한하며 카메라는 {x, y, zoom}으로 표현한다
+const GRID_SIZE = 20;
 
 type Pt = { x: number; y: number };
 
@@ -770,13 +771,14 @@ export default function Editor({
           "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 120'><rect x='10' y='10' width='180' height='100' rx='18' fill='#eef2ff' stroke='#6366f1' stroke-width='4'/><circle cx='100' cy='60' r='24' fill='#6366f1'/></svg>",
       },
       icon: { title: '아이콘', text: '', w: 180, h: 124, icon: '★' },
+      link: { title: '외부 링크', text: '클릭하면 외부 페이지로 이동합니다.', w: 220, h: 96, icon: '↗', url: 'https://example.com' },
     };
     const node: DiagramNode = {
       id: uid(),
       type,
       title: defaults[type].title || '노드',
       text: defaults[type].text || '',
-      url: '',
+      url: defaults[type].url || '',
       x: pos.x,
       y: pos.y,
       w: defaults[type].w || 220,
@@ -929,8 +931,10 @@ export default function Editor({
         next.nodes.forEach((n) => {
           const origin = starts.get(n.id);
           if (origin) {
-            n.x = origin.x + dx;
-            n.y = origin.y + dy;
+            const rawX = origin.x + dx;
+            const rawY = origin.y + dy;
+            n.x = ev.ctrlKey ? rawX : Math.round(rawX / GRID_SIZE) * GRID_SIZE;
+            n.y = ev.ctrlKey ? rawY : Math.round(rawY / GRID_SIZE) * GRID_SIZE;
           }
         });
         return next;
@@ -1007,8 +1011,10 @@ export default function Editor({
         next.nodes.forEach((n) => {
           const origin = starts.get(n.id);
           if (origin) {
-            n.x = origin.x + dx;
-            n.y = origin.y + dy;
+            const rawX = origin.x + dx;
+            const rawY = origin.y + dy;
+            n.x = ev.ctrlKey ? rawX : Math.round(rawX / GRID_SIZE) * GRID_SIZE;
+            n.y = ev.ctrlKey ? rawY : Math.round(rawY / GRID_SIZE) * GRID_SIZE;
           }
         });
         return next;
@@ -1772,6 +1778,45 @@ export default function Editor({
         </>
       );
     }
+    if (node.type === 'link') {
+      return (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100%',
+            justifyContent: 'center',
+          }}
+        >
+          <div className="node-title">
+            <span className="node-type-chip teal">{node.icon || '↗'}</span> {node.title}
+          </div>
+          {node.text ? (
+            <div className="node-text">{node.text}</div>
+          ) : (
+            <div className="node-text" style={{ opacity: 0.6 }}>
+              링크 설명을 입력하세요
+            </div>
+          )}
+          {node.url ? (
+            <a
+              className="node-link-url"
+              href={node.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {node.url}
+            </a>
+          ) : (
+            <div className="node-text" style={{ opacity: 0.6 }}>
+              URL을 입력하세요
+            </div>
+          )}
+        </div>
+      );
+    }
     return (
       <div
         style={{
@@ -1936,6 +1981,7 @@ export default function Editor({
             <button type="button" title="이미지 노드 (파일 선택)" disabled={!canEdit} onClick={() => fileInputRef.current?.click()}>▣</button>
             <button type="button" title="SVG 노드" disabled={!canEdit} onClick={() => addNode('svg')}>{'</>'}</button>
             <button type="button" title="아이콘 노드" disabled={!canEdit} onClick={() => addNode('icon')}>★</button>
+            <button type="button" title="링크 노드" disabled={!canEdit} onClick={() => addNode('link')}>↗</button>
             <div className="sep" />
             <button type="button" className={connectMode ? 'on' : ''} title="노드 연결" disabled={!canEdit} onClick={() => { setConnectMode((v) => !v); setPendingSource(null); }}>⬡</button>
             <button type="button" title="선택 노드 그룹화" disabled={!canEdit || selectedNodes.length < 2} onClick={groupSelected}>▦</button>
@@ -1962,7 +2008,7 @@ export default function Editor({
           style={{
             backgroundImage:
               'radial-gradient(#d9deeb 1.2px, transparent 1.2px), linear-gradient(180deg,#ffffff,#f7f8ff)',
-            backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
+            backgroundSize: `${GRID_SIZE * camera.zoom}px ${GRID_SIZE * camera.zoom}px`,
             backgroundPosition: `${camera.x}px ${camera.y}px`,
             cursor: panMode || spaceDown ? 'grab' : 'default',
           }}
@@ -2300,7 +2346,7 @@ export default function Editor({
                   ) : (
                     renderNodeContent(node)
                   )}
-                  {node.url && editingNodeId !== node.id && <span className="node-url">🔗 {node.url}</span>}
+                  {node.url && node.type !== 'link' && editingNodeId !== node.id && <span className="node-url">🔗 {node.url}</span>}
                   {!preview && !readonly && (
                     <div className="node-resize-handle" title="크기 변경" onPointerDown={(e) => startResize(e, node)} />
                   )}
@@ -2363,7 +2409,7 @@ export default function Editor({
                   ? pendingSource
                     ? '연결할 대상 노드를 클릭하세요'
                     : '연결 시작 노드를 클릭하세요'
-                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소'}
+                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 격자 이동(Ctrl+드래그 자유) · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소'}
               </div>
             </>
           )}
@@ -2474,8 +2520,8 @@ export default function Editor({
                       <input value={selectedNode.title} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { title: e.target.value })} />
                     </div>
                     <h4>노드 콘텐츠 유형</h4>
-                    <div className="seg">
-                      {(['text', 'image', 'svg', 'icon'] as NodeType[]).map((t) => (
+                    <div className="seg" style={{ gridTemplateColumns: 'repeat(5,1fr)' }}>
+                      {(['text', 'image', 'svg', 'icon', 'link'] as NodeType[]).map((t) => (
                         <button
                           key={t}
                           type="button"
@@ -2483,7 +2529,7 @@ export default function Editor({
                           disabled={readonly}
                           onClick={() => updateNode(selectedNode.id, { type: t })}
                         >
-                          {t === 'text' ? '텍스트' : t === 'image' ? '이미지' : t === 'svg' ? 'SVG' : '아이콘'}
+                          {t === 'text' ? '텍스트' : t === 'image' ? '이미지' : t === 'svg' ? 'SVG' : t === 'link' ? '링크' : '아이콘'}
                         </button>
                       ))}
                     </div>

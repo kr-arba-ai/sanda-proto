@@ -30,7 +30,7 @@ export interface DocSummary {
   updated_at: string;
 }
 
-export type NodeType = 'text' | 'image' | 'svg' | 'icon';
+export type NodeType = 'text' | 'image' | 'svg' | 'icon' | 'link';
 export type ArrowType = 'none' | 'one' | 'two';
 export type MovingKind = 'icon' | 'dot' | 'image' | 'svg' | 'text';
 
