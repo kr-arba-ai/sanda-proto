@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getToken } from './api';
 import Editor from './Editor';
-import type { DocSummary, MemberEntry, User, Workspace } from './types';
+import type { DiagramData, DocSummary, MemberEntry, User, Workspace } from './types';
 import { emptyDiagram } from './types';
 
 type Screen = 'auth' | 'workspaces' | 'documents' | 'editor';
@@ -786,6 +786,58 @@ function ShareModal({ workspace, currentUser, onClose }: { workspace: Workspace;
   );
 }
 
+function parseDiagramJsonText(raw: string): { title: string; data: DiagramData } | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const titleLine = text.match(/^제목:\s*(.+)$/m)?.[1]?.trim();
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let parsed: any;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const diagram = parsed?.data && Array.isArray(parsed.data.nodes) ? parsed.data : parsed;
+  if (!diagram || !Array.isArray(diagram.nodes)) return null;
+  const nodes = diagram.nodes.map((n: any, i: number) => ({
+    type: 'text',
+    title: '노드',
+    text: '',
+    url: '',
+    x: 0,
+    y: 0,
+    w: 280,
+    h: 120,
+    z: i + 1,
+    groupId: null,
+    icon: '',
+    svgCode: '',
+    assetId: null,
+    ...n,
+    id: n?.id ? String(n.id) : `n-${i + 1}`,
+  }));
+  const animName = Array.isArray(diagram.animations)
+    ? diagram.animations.find((a: any) => a && typeof a.name === 'string' && a.name.trim())?.name
+    : null;
+  const title =
+    (typeof parsed.title === 'string' && parsed.title.trim()) ||
+    titleLine ||
+    animName ||
+    '붙여넣은 JSON 문서';
+  return {
+    title,
+    data: {
+      nodes,
+      edges: Array.isArray(diagram.edges) ? diagram.edges : [],
+      groups: Array.isArray(diagram.groups) ? diagram.groups : [],
+      animations: Array.isArray(diagram.animations) ? diagram.animations : [],
+      combos: Array.isArray(diagram.combos) ? diagram.combos : [],
+    } as DiagramData,
+  };
+}
+
 /* ---------------- 문서 목록 ---------------- */
 
 function DocumentsPage({
@@ -807,6 +859,8 @@ function DocumentsPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
+  const [pasteBusy, setPasteBusy] = useState(false);
+  const pasteBusyRef = useRef(false);
   const canEdit = workspace.my_role === 'owner' || workspace.my_role === 'editor';
 
   const load = async () => {
@@ -991,22 +1045,57 @@ function DocumentsPage({
   };
   const importJson = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text());
-      const diagram = parsed?.data && Array.isArray(parsed.data.nodes) ? parsed.data : parsed;
-      if (!diagram || !Array.isArray(diagram.nodes)) throw new Error('다이어그램 JSON 형식이 아닙니다');
-      const data = {
-        nodes: diagram.nodes,
-        edges: diagram.edges || [],
-        groups: diagram.groups || [],
-        animations: diagram.animations || [],
-        combos: diagram.combos || [],
-      };
-      const res = await api.createDocument(workspace.id, { title: file.name.replace(/\.json$/i, ''), data });
+      const parsed = parseDiagramJsonText(await file.text());
+      if (!parsed) throw new Error('다이어그램 JSON 형식이 아닙니다');
+      const title = parsed.title === '붙여넣은 JSON 문서' ? file.name.replace(/\.json$/i, '') : parsed.title;
+      const res = await api.createDocument(workspace.id, { title, data: parsed.data });
       onOpenDoc(res.document.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'JSON 가져오기 실패');
     }
   };
+
+  const importPastedText = useCallback(
+    async (raw: string) => {
+      if (pasteBusyRef.current) return;
+      const parsed = parseDiagramJsonText(raw);
+      if (!parsed) {
+        if (raw.includes('"nodes"')) setError('붙여넣은 JSON 형식이 올바르지 않습니다');
+        return;
+      }
+      pasteBusyRef.current = true;
+      setPasteBusy(true);
+      setError('');
+      try {
+        const res = await api.createDocument(workspace.id, { title: parsed.title, data: parsed.data });
+        onOpenDoc(res.document.id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'JSON 가져오기 실패');
+      } finally {
+        pasteBusyRef.current = false;
+        setPasteBusy(false);
+      }
+    },
+    [workspace.id, onOpenDoc],
+  );
+
+  useEffect(() => {
+    if (!canEdit || shareOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (!text.includes('"nodes"') && !text.includes('제목:')) return;
+      if (!parseDiagramJsonText(text)) {
+        setError('붙여넣은 JSON 형식이 올바르지 않습니다');
+        return;
+      }
+      e.preventDefault();
+      void importPastedText(text);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [canEdit, shareOpen, importPastedText]);
 
   return (
     <div>
@@ -1056,6 +1145,30 @@ function DocumentsPage({
             )}
           </div>
         </div>
+
+        {canEdit && (
+          <div
+            className="paste-zone"
+            style={{ marginTop: 18, minHeight: 54 }}
+            tabIndex={0}
+            role="button"
+            aria-label="JSON 붙여넣기 가져오기"
+            title="클립보드의 JSON을 Ctrl+V로 붙여넣어 새 문서로 가져옵니다"
+            onPaste={(e) => {
+              const text = e.clipboardData.getData('text/plain');
+              if (!text.includes('"nodes"') && !text.includes('제목:')) return;
+              e.preventDefault();
+              e.stopPropagation();
+              void importPastedText(text);
+            }}
+          >
+            <span className="paste-zone-text">
+              {pasteBusy
+                ? 'JSON을 가져오는 중…'
+                : '여기를 클릭해 포커스한 뒤 Ctrl+V를 누르면 JSON 문서가 새 문서로 가져와집니다. (화면 어디서든 Ctrl+V 가능)'}
+            </span>
+          </div>
+        )}
 
         {error && <div className="error-box" style={{ marginTop: 18 }}>{error}</div>}
         {loading ? (
