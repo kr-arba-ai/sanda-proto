@@ -70,6 +70,19 @@ export const api = {
   async deleteWorkspace(id: string): Promise<void> {
     await request(`/api/workspaces/${id}`, { method: 'DELETE' });
   },
+  async toggleFavorite(kind: 'workspace' | 'document', targetId: string): Promise<boolean> {
+    const data = await request<{ is_favorite: boolean }>('/api/favorites', json({ kind, target_id: targetId }));
+    return data.is_favorite;
+  },
+  async reorderFavorites(kind: 'workspace' | 'document', ids: string[]): Promise<void> {
+    await request('/api/favorites/reorder', json({ kind, ids }));
+  },
+  async reorderWorkspaces(ids: string[]): Promise<void> {
+    await request('/api/workspaces/reorder', json({ ids }));
+  },
+  async reorderDocuments(wsId: string, ids: string[]): Promise<void> {
+    await request(`/api/workspaces/${wsId}/documents/reorder`, json({ ids }));
+  },
   async listMembers(wsId: string): Promise<MemberEntry[]> {
     const data = await request<{ members: MemberEntry[] }>(`/api/workspaces/${wsId}/members`);
     return data.members;

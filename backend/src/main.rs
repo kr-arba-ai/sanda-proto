@@ -147,6 +147,7 @@ fn init_db(conn: &Connection) -> Result<(), rusqlite::Error> {
             owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             name TEXT NOT NULL,
             description TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -163,8 +164,16 @@ fn init_db(conn: &Connection) -> Result<(), rusqlite::Error> {
             title TEXT NOT NULL,
             data TEXT NOT NULL DEFAULT '{}',
             created_by TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS favorites (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, kind, target_id)
         );
         CREATE TABLE IF NOT EXISTS assets (
             id TEXT PRIMARY KEY,
@@ -178,7 +187,23 @@ fn init_db(conn: &Connection) -> Result<(), rusqlite::Error> {
             created_at TEXT NOT NULL
         );
         "#,
-    )
+    )?;
+    // 기존 DB 마이그레이션: sort_order 컬럼이 없으면 추가한다
+    for table in ["workspaces", "documents"] {
+        let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", table))?;
+        let cols: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        if !cols.iter().any(|c| c == "sort_order") {
+            conn.execute(
+                &format!("ALTER TABLE {} ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0", table),
+                [],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn empty_diagram() -> Value {
@@ -812,11 +837,13 @@ async fn list_workspaces(State(state): State<AppState>, headers: HeaderMap) -> A
             r#"SELECT w.id, w.name, w.description, w.owner_id, w.created_at, w.updated_at,
                       CASE WHEN w.owner_id = ?1 THEN 'owner' ELSE m.role END AS my_role,
                       (SELECT COUNT(*) FROM documents d WHERE d.workspace_id = w.id) AS doc_count,
-                      (SELECT COUNT(*) FROM workspace_members wm WHERE wm.workspace_id = w.id) + 1 AS member_count
+                      (SELECT COUNT(*) FROM workspace_members wm WHERE wm.workspace_id = w.id) + 1 AS member_count,
+                      w.sort_order,
+                      (SELECT f.sort_order FROM favorites f WHERE f.user_id = ?1 AND f.kind = 'workspace' AND f.target_id = w.id) AS fav_sort
                FROM workspaces w
                LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ?1
                WHERE w.owner_id = ?1 OR m.user_id IS NOT NULL
-               ORDER BY w.updated_at DESC"#,
+               ORDER BY w.sort_order ASC, w.updated_at DESC"#,
         )
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
     let rows = stmt
@@ -831,6 +858,9 @@ async fn list_workspaces(State(state): State<AppState>, headers: HeaderMap) -> A
                 "my_role": r.get::<_, String>(6)?,
                 "document_count": r.get::<_, i64>(7)?,
                 "member_count": r.get::<_, i64>(8)?,
+                "sort_order": r.get::<_, i64>(9)?,
+                "fav_sort_order": r.get::<_, Option<i64>>(10)?,
+                "is_favorite": r.get::<_, Option<i64>>(10)?.is_some(),
             }))
         })
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
@@ -1009,10 +1039,12 @@ async fn remove_member(
 
 // ---------------- 문서 ----------------
 
-fn doc_summary(conn: &Connection, doc_id: &str) -> Option<Value> {
+fn doc_summary(conn: &Connection, doc_id: &str, user_id: &str) -> Option<Value> {
     conn.query_row(
-        "SELECT id, workspace_id, title, created_by, created_at, updated_at FROM documents WHERE id = ?1",
-        params![doc_id],
+        "SELECT d.id, d.workspace_id, d.title, d.created_by, d.created_at, d.updated_at, d.sort_order,
+                (SELECT f.sort_order FROM favorites f WHERE f.user_id = ?2 AND f.kind = 'document' AND f.target_id = d.id) AS fav_sort
+         FROM documents d WHERE d.id = ?1",
+        params![doc_id, user_id],
         |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?,
@@ -1021,6 +1053,9 @@ fn doc_summary(conn: &Connection, doc_id: &str) -> Option<Value> {
                 "created_by": r.get::<_, Option<String>>(3)?,
                 "created_at": r.get::<_, String>(4)?,
                 "updated_at": r.get::<_, String>(5)?,
+                "sort_order": r.get::<_, i64>(6)?,
+                "fav_sort_order": r.get::<_, Option<i64>>(7)?,
+                "is_favorite": r.get::<_, Option<i64>>(7)?.is_some(),
             }))
         },
     )
@@ -1038,7 +1073,7 @@ async fn list_documents(
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
     require_role(&db, &ws_id, &user.id, "viewer")?;
     let mut stmt = db
-        .prepare("SELECT id FROM documents WHERE workspace_id = ?1 ORDER BY updated_at DESC")
+        .prepare("SELECT id FROM documents WHERE workspace_id = ?1 ORDER BY sort_order ASC, updated_at DESC")
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
     let ids = stmt
         .query_map(params![ws_id], |r| r.get::<_, String>(0))
@@ -1052,11 +1087,142 @@ async fn list_documents(
     drop(stmt);
     let mut docs = Vec::new();
     for id in id_list {
-        if let Some(d) = doc_summary(&db, &id) {
+        if let Some(d) = doc_summary(&db, &id, &user.id) {
             docs.push(d);
         }
     }
     Ok(Json(json!({ "documents": docs })))
+}
+
+// ---------------- 즐겨찾기 / 순서 ----------------
+
+#[derive(Deserialize)]
+struct FavoriteBody {
+    kind: String,
+    target_id: String,
+}
+
+async fn toggle_favorite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<FavoriteBody>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers)?;
+    if body.kind != "workspace" && body.kind != "document" {
+        return Err(err(StatusCode::BAD_REQUEST, "지원하지 않는 종류입니다"));
+    }
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    if body.kind == "workspace" {
+        let ok: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ?2 WHERE w.id = ?1 AND (w.owner_id = ?2 OR m.user_id IS NOT NULL))",
+                params![body.target_id, user.id],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !ok {
+            return Err(err(StatusCode::NOT_FOUND, "워크스페이스를 찾을 수 없습니다"));
+        }
+    } else {
+        let ws_id = document_workspace(&db, &body.target_id)
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "문서를 찾을 수 없습니다"))?;
+        require_role(&db, &ws_id, &user.id, "viewer")?;
+    }
+    let exists: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM favorites WHERE user_id = ?1 AND kind = ?2 AND target_id = ?3)",
+            params![user.id, body.kind, body.target_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if exists {
+        db.execute(
+            "DELETE FROM favorites WHERE user_id = ?1 AND kind = ?2 AND target_id = ?3",
+            params![user.id, body.kind, body.target_id],
+        )
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+        return Ok(Json(json!({ "is_favorite": false })));
+    }
+    let next: i64 = db
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM favorites WHERE user_id = ?1 AND kind = ?2",
+            params![user.id, body.kind],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    db.execute(
+        "INSERT INTO favorites (user_id, kind, target_id, sort_order) VALUES (?1, ?2, ?3, ?4)",
+        params![user.id, body.kind, body.target_id, next],
+    )
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    Ok(Json(json!({ "is_favorite": true })))
+}
+
+#[derive(Deserialize)]
+struct ReorderBody {
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct FavoriteReorderBody {
+    kind: String,
+    ids: Vec<String>,
+}
+
+async fn reorder_favorites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<FavoriteReorderBody>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers)?;
+    if body.kind != "workspace" && body.kind != "document" {
+        return Err(err(StatusCode::BAD_REQUEST, "지원하지 않는 종류입니다"));
+    }
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    for (i, target_id) in body.ids.iter().enumerate() {
+        db.execute(
+            "UPDATE favorites SET sort_order = ?1 WHERE user_id = ?2 AND kind = ?3 AND target_id = ?4",
+            params![i as i64, user.id, body.kind, target_id],
+        )
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn reorder_workspaces(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ReorderBody>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    for (i, id) in body.ids.iter().enumerate() {
+        db.execute(
+            "UPDATE workspaces SET sort_order = ?1 WHERE id = ?2 AND (owner_id = ?3 OR EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?3))",
+            params![i as i64, id, user.id],
+        )
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn reorder_documents(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(ws_id): Path<String>,
+    Json(body): Json<ReorderBody>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    require_role(&db, &ws_id, &user.id, "editor")?;
+    for (i, id) in body.ids.iter().enumerate() {
+        db.execute(
+            "UPDATE documents SET sort_order = ?1 WHERE id = ?2 AND workspace_id = ?3",
+            params![i as i64, id, ws_id],
+        )
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -1097,7 +1263,7 @@ async fn create_document(
         params![id, ws_id, title, data.to_string(), user.id, t],
     )
     .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
-    let doc = doc_summary(&db, &id).ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "문서 조회 실패"))?;
+    let doc = doc_summary(&db, &id, &user.id).ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "문서 조회 실패"))?;
     Ok(Json(json!({ "document": doc, "data": data })))
 }
 
@@ -1119,7 +1285,7 @@ async fn get_document(
         )
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
     let data: Value = serde_json::from_str(&data_str).unwrap_or_else(|_| empty_diagram());
-    let doc = doc_summary(&db, &doc_id).unwrap_or(json!({ "id": doc_id }));
+    let doc = doc_summary(&db, &doc_id, &user.id).unwrap_or(json!({ "id": doc_id }));
     Ok(Json(json!({ "document": doc, "data": data, "title": title, "my_role": role })))
 }
 
@@ -1440,7 +1606,11 @@ async fn main() {
         .route("/api/workspaces/{id}", axum::routing::patch(update_workspace).delete(delete_workspace))
         .route("/api/workspaces/{id}/members", get(list_members).post(add_member))
         .route("/api/workspaces/{id}/members/{user_id}", axum::routing::delete(remove_member))
+        .route("/api/workspaces/reorder", post(reorder_workspaces))
+        .route("/api/favorites", post(toggle_favorite))
+        .route("/api/favorites/reorder", post(reorder_favorites))
         .route("/api/workspaces/{id}/documents", get(list_documents).post(create_document))
+        .route("/api/workspaces/{id}/documents/reorder", post(reorder_documents))
         .route("/api/documents/{id}", get(get_document).put(save_document).delete(delete_document))
         .route("/api/documents/{id}/ws", get(doc_ws))
         .route("/api/assets", post(upload_asset))

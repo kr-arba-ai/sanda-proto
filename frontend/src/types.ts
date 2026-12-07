@@ -15,6 +15,9 @@ export interface Workspace {
   updated_at: string;
   document_count: number;
   member_count: number;
+  sort_order?: number;
+  fav_sort_order?: number | null;
+  is_favorite?: boolean;
 }
 
 export interface MemberEntry {
@@ -28,6 +31,9 @@ export interface DocSummary {
   title: string;
   created_at: string;
   updated_at: string;
+  sort_order?: number;
+  fav_sort_order?: number | null;
+  is_favorite?: boolean;
 }
 
 export type NodeType = 'text' | 'image' | 'svg' | 'icon' | 'link';

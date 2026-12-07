@@ -428,6 +428,81 @@ function WorkspacesPage({ user, onEnter, onLogout }: { user: User; onEnter: (ws:
 
   useEffect(() => { void load(); }, []);
 
+  const favs = list
+    .filter((w) => w.is_favorite)
+    .sort((a, b) => (a.fav_sort_order ?? 0) - (b.fav_sort_order ?? 0));
+  const others = list.filter((w) => !w.is_favorite);
+
+  const toggleFav = async (ws: Workspace) => {
+    try {
+      await api.toggleFavorite('workspace', ws.id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '즐겨찾기 변경 실패');
+    }
+  };
+
+  const moveWs = async (arr: Workspace[], idx: number, dir: -1 | 1, isFavSection: boolean) => {
+    const j = idx + dir;
+    if (j < 0 || j >= arr.length) return;
+    const ids = arr.map((w) => w.id);
+    [ids[idx], ids[j]] = [ids[j], ids[idx]];
+    try {
+      if (isFavSection) await api.reorderFavorites('workspace', ids);
+      else await api.reorderWorkspaces(ids);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '순서 변경 실패');
+    }
+  };
+
+  const renderWsCard = (ws: Workspace, arr: Workspace[], idx: number, isFavSection: boolean) => (
+    <article className="ws-card" key={ws.id}>
+      <div className={`ws-icon ${idx % 3 === 1 ? 'teal' : idx % 3 === 2 ? 'amber' : ''}`}>{ws.my_role === 'owner' ? '▣' : '⬡'}</div>
+      <h3>
+        {ws.name}
+        <span className={`role-badge ${ws.my_role === 'viewer' ? 'viewer' : ''}`}>
+          {ws.my_role === 'owner' ? '소유자' : ws.my_role === 'editor' ? '편집자' : '뷰어'}
+        </span>
+      </h3>
+      <p>{ws.description || '설명이 없습니다.'}</p>
+      <div className="ws-meta">
+        <span>문서 {ws.document_count}개 · 멤버 {ws.member_count}명</span>
+        <span>수정: {new Date(ws.updated_at).toLocaleDateString('ko-KR')}</span>
+      </div>
+      <div className="ws-actions">
+        <button
+          type="button"
+          className={`btn ghost fav-toggle ${ws.is_favorite ? 'on' : ''}`}
+          title={ws.is_favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+          aria-label="즐겨찾기 토글"
+          onClick={() => void toggleFav(ws)}
+        >
+          {ws.is_favorite ? '★' : '☆'}
+        </button>
+        <button type="button" className="btn ghost" title="위로 이동" aria-label="위로 이동" disabled={idx === 0} onClick={() => void moveWs(arr, idx, -1, isFavSection)}>↑</button>
+        <button type="button" className="btn ghost" title="아래로 이동" aria-label="아래로 이동" disabled={idx === arr.length - 1} onClick={() => void moveWs(arr, idx, 1, isFavSection)}>↓</button>
+        <button type="button" className="btn primary" onClick={() => onEnter(ws)}>진입</button>
+        {ws.my_role === 'owner' && (
+          <button type="button" className="btn ghost" onClick={() => setShareWs(ws)}>공유</button>
+        )}
+        {ws.my_role === 'owner' && (
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={async () => {
+              if (!window.confirm(`'${ws.name}' 워크스페이스를 삭제할까요? 문서도 함께 삭제됩니다.`)) return;
+              await api.deleteWorkspace(ws.id);
+              void load();
+            }}
+          >
+            삭제
+          </button>
+        )}
+      </div>
+    </article>
+  );
+
   return (
     <div>
       <TopBar user={user} onLogout={onLogout} />
@@ -440,50 +515,25 @@ function WorkspacesPage({ user, onEnter, onLogout }: { user: User; onEnter: (ws:
         {loading ? (
           <p className="muted" style={{ marginTop: 28 }}>워크스페이스를 불러오는 중…</p>
         ) : (
-          <div className="ws-grid">
-            {list.map((ws, i) => (
-              <article className="ws-card" key={ws.id}>
-                <div className={`ws-icon ${i % 3 === 1 ? 'teal' : i % 3 === 2 ? 'amber' : ''}`}>{ws.my_role === 'owner' ? '▣' : '⬡'}</div>
-                <h3>
-                  {ws.name}
-                  <span className={`role-badge ${ws.my_role === 'viewer' ? 'viewer' : ''}`}>
-                    {ws.my_role === 'owner' ? '소유자' : ws.my_role === 'editor' ? '편집자' : '뷰어'}
-                  </span>
-                </h3>
-                <p>{ws.description || '설명이 없습니다.'}</p>
-                <div className="ws-meta">
-                  <span>문서 {ws.document_count}개 · 멤버 {ws.member_count}명</span>
-                  <span>수정: {new Date(ws.updated_at).toLocaleDateString('ko-KR')}</span>
+          <>
+            {favs.length > 0 && (
+              <>
+                <h2 className="list-section-title">★ 즐겨찾기</h2>
+                <div className="ws-grid">{favs.map((ws, i) => renderWsCard(ws, favs, i, true))}</div>
+              </>
+            )}
+            {favs.length > 0 && <h2 className="list-section-title">모든 워크스페이스</h2>}
+            <div className="ws-grid">
+              {others.map((ws, i) => renderWsCard(ws, others, i, false))}
+              <div className="ws-create" onClick={() => setCreateOpen(true)}>
+                <div>
+                  <div className="plus">+</div>
+                  <h3>새 워크스페이스 만들기</h3>
+                  <p>이름을 입력해 새 작업공간을 만들고<br />문서를 분리해 관리할 수 있습니다.</p>
                 </div>
-                <div className="ws-actions">
-                  <button type="button" className="btn primary" onClick={() => onEnter(ws)}>진입</button>
-                  {ws.my_role === 'owner' && (
-                    <button type="button" className="btn ghost" onClick={() => setShareWs(ws)}>공유</button>
-                  )}
-                  {ws.my_role === 'owner' && (
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      onClick={async () => {
-                        if (!window.confirm(`'${ws.name}' 워크스페이스를 삭제할까요? 문서도 함께 삭제됩니다.`)) return;
-                        await api.deleteWorkspace(ws.id);
-                        void load();
-                      }}
-                    >
-                      삭제
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
-            <div className="ws-create" onClick={() => setCreateOpen(true)}>
-              <div>
-                <div className="plus">+</div>
-                <h3>새 워크스페이스 만들기</h3>
-                <p>이름을 입력해 새 작업공간을 만들고<br />문서를 분리해 관리할 수 있습니다.</p>
               </div>
             </div>
-          </div>
+          </>
         )}
       </main>
 
@@ -710,6 +760,93 @@ function DocumentsPage({
   };
   useEffect(() => { void load(); }, [workspace.id]);
 
+  const favDocs = docs
+    .filter((d) => d.is_favorite)
+    .sort((a, b) => (a.fav_sort_order ?? 0) - (b.fav_sort_order ?? 0));
+  const otherDocs = docs.filter((d) => !d.is_favorite);
+
+  const toggleFavDoc = async (d: DocSummary) => {
+    try {
+      await api.toggleFavorite('document', d.id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '즐겨찾기 변경 실패');
+    }
+  };
+
+  const moveDoc = async (arr: DocSummary[], idx: number, dir: -1 | 1, isFavSection: boolean) => {
+    const j = idx + dir;
+    if (j < 0 || j >= arr.length) return;
+    const ids = arr.map((x) => x.id);
+    [ids[idx], ids[j]] = [ids[j], ids[idx]];
+    try {
+      if (isFavSection) await api.reorderFavorites('document', ids);
+      else await api.reorderDocuments(workspace.id, ids);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '순서 변경 실패');
+    }
+  };
+
+  const renderDocCard = (d: DocSummary, arr: DocSummary[], idx: number, isFavSection: boolean) => (
+    <article className="doc-card" key={d.id}>
+      <div className="doc-thumb">
+        <svg viewBox="0 0 280 110" width="230" aria-hidden="true">
+          <rect x="14" y="38" width="62" height="30" rx="10" fill="#fff" stroke="#6366f1" />
+          <text x="45" y="57" textAnchor="middle" fontSize="11" fill="#162033">시작</text>
+          <rect x="108" y="16" width="76" height="30" rx="10" fill="#eef2ff" stroke="#6366f1" />
+          <text x="146" y="35" textAnchor="middle" fontSize="11" fill="#3730a3">화면</text>
+          <rect x="108" y="64" width="76" height="30" rx="10" fill="#fff" stroke="#6366f1" />
+          <text x="146" y="83" textAnchor="middle" fontSize="11" fill="#162033">상태</text>
+          <rect x="212" y="38" width="56" height="30" rx="10" fill="#6366f1" />
+          <text x="240" y="57" textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">완료</text>
+          <path d="M76,50 L108,32 M76,56 L108,76 M184,30 L212,48 M184,80 C200,80 200,62 212,59" stroke="#94a3b8" fill="none" />
+        </svg>
+      </div>
+      <div className="doc-body">
+        <h3>{d.title}</h3>
+        <p>수정: {new Date(d.updated_at).toLocaleString('ko-KR')}</p>
+        <div className="doc-foot">
+          <span>{workspace.name}</span>
+          <span style={{ display: 'flex', gap: 7 }}>
+            <button
+              type="button"
+              className={`btn ghost sm fav-toggle ${d.is_favorite ? 'on' : ''}`}
+              title={d.is_favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+              aria-label="즐겨찾기 토글"
+              onClick={() => void toggleFavDoc(d)}
+            >
+              {d.is_favorite ? '★' : '☆'}
+            </button>
+            {(isFavSection || canEdit) && (
+              <>
+                <button type="button" className="btn ghost sm" title="위로 이동" aria-label="위로 이동" disabled={idx === 0} onClick={() => void moveDoc(arr, idx, -1, isFavSection)}>↑</button>
+                <button type="button" className="btn ghost sm" title="아래로 이동" aria-label="아래로 이동" disabled={idx === arr.length - 1} onClick={() => void moveDoc(arr, idx, 1, isFavSection)}>↓</button>
+              </>
+            )}
+            <button type="button" className="btn primary sm" onClick={() => onOpenDoc(d.id)}>
+              {canEdit ? '에디터 열기' : '열기 (읽기 전용)'}
+            </button>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={async () => {
+                  if (!window.confirm(`'${d.title}' 문서를 삭제할까요?`)) return;
+                  await api.deleteDocument(d.id);
+                  void load();
+                  mutateWs((ws) => ({ ...ws, document_count: Math.max(0, ws.document_count - 1) }));
+                }}
+              >
+                삭제
+              </button>
+            )}
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+
   const mutateWs = (fn: (ws: Workspace) => Workspace) => onWorkspaceChanged(fn(workspace));
 
   const createBlank = async () => {
@@ -800,51 +937,16 @@ function DocumentsPage({
             </div>
           </div>
         ) : (
-          <div className="doc-grid">
-            {docs.map((d) => (
-              <article className="doc-card" key={d.id}>
-                <div className="doc-thumb">
-                  <svg viewBox="0 0 280 110" width="230" aria-hidden="true">
-                    <rect x="14" y="38" width="62" height="30" rx="10" fill="#fff" stroke="#6366f1" />
-                    <text x="45" y="57" textAnchor="middle" fontSize="11" fill="#162033">시작</text>
-                    <rect x="108" y="16" width="76" height="30" rx="10" fill="#eef2ff" stroke="#6366f1" />
-                    <text x="146" y="35" textAnchor="middle" fontSize="11" fill="#3730a3">화면</text>
-                    <rect x="108" y="64" width="76" height="30" rx="10" fill="#fff" stroke="#6366f1" />
-                    <text x="146" y="83" textAnchor="middle" fontSize="11" fill="#162033">상태</text>
-                    <rect x="212" y="38" width="56" height="30" rx="10" fill="#6366f1" />
-                    <text x="240" y="57" textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">완료</text>
-                    <path d="M76,50 L108,32 M76,56 L108,76 M184,30 L212,48 M184,80 C200,80 200,62 212,59" stroke="#94a3b8" fill="none" />
-                  </svg>
-                </div>
-                <div className="doc-body">
-                  <h3>{d.title}</h3>
-                  <p>수정: {new Date(d.updated_at).toLocaleString('ko-KR')}</p>
-                  <div className="doc-foot">
-                    <span>{workspace.name}</span>
-                    <span style={{ display: 'flex', gap: 7 }}>
-                      <button type="button" className="btn primary sm" onClick={() => onOpenDoc(d.id)}>
-                        {canEdit ? '에디터 열기' : '열기 (읽기 전용)'}
-                      </button>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          className="btn danger sm"
-                          onClick={async () => {
-                            if (!window.confirm(`'${d.title}' 문서를 삭제할까요?`)) return;
-                            await api.deleteDocument(d.id);
-                            void load();
-                            mutateWs((ws) => ({ ...ws, document_count: Math.max(0, ws.document_count - 1) }));
-                          }}
-                        >
-                          삭제
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+          <>
+            {favDocs.length > 0 && (
+              <>
+                <h2 className="list-section-title">★ 즐겨찾기</h2>
+                <div className="doc-grid">{favDocs.map((d, i) => renderDocCard(d, favDocs, i, true))}</div>
+              </>
+            )}
+            {favDocs.length > 0 && <h2 className="list-section-title">모든 문서</h2>}
+            <div className="doc-grid">{otherDocs.map((d, i) => renderDocCard(d, otherDocs, i, false))}</div>
+          </>
         )}
       </main>
       {shareOpen && <ShareModal workspace={workspace} currentUser={user} onClose={() => setShareOpen(false)} />}
