@@ -1420,6 +1420,15 @@ export default function Editor({
       setIconPos(toStep.point);
       return;
     }
+    // 서로 다른 애니메이션 그룹으로 넘어갈 때는 신호 아이콘이 그룹 사이를 이동하지 않는다
+    if (fromStep && toStep.animId !== fromStep.animId) {
+      setTravelDir(null);
+      animTokenRef.current += 1;
+      lastDurationRef.current = 200;
+      iconPosRef.current = toStep.point;
+      setIconPos(toStep.point);
+      return;
+    }
     if (!data) return;
     const token = ++animTokenRef.current;
     let travel: Pt[] = [];
