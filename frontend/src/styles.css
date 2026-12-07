@@ -324,6 +324,8 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .step-list-card h4 { margin: 0 0 4px; font-size: 13.5px; }
 .step-group { margin-bottom: 12px; }
 .step-group-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: #eef2ff; border: 1px solid #dbe2ff; border-radius: 11px; margin-bottom: 7px; cursor: grab; }
+.step-group-collapse { border: 0; background: transparent; color: #667085; cursor: pointer; padding: 0 2px; font-size: 11px; line-height: 1; flex: none; }
+.step-group-collapse:hover { color: var(--primary); }
 .step-group-head:active { cursor: grabbing; }
 .step-group-drag { color: #818cf8; font-size: 13px; cursor: grab; flex: none; }
 .step-group-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

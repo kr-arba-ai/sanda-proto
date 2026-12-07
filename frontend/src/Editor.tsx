@@ -73,6 +73,9 @@ function cleanDiagram(raw: any): DiagramData {
         edgeIds: Array.isArray(a.path?.edgeIds)
           ? a.path.edgeIds.map((x: any) => (x ? String(x) : null))
           : undefined,
+        restarts: Array.isArray(a.path?.restarts)
+          ? a.path.restarts.map((x: any) => Boolean(x))
+          : undefined,
       },
       speed: Number(a.speed || 1),
     })),
@@ -248,6 +251,8 @@ interface RouteInfo {
   stepIndices: number[];
   // 구간별(단계 i→i+1) 연결선 사용 여부. false면 이동이 끊겨 순간이동한다
   segmentHasEdge: boolean[];
+  // 구간별 재시작 여부: true면 시작 노드로 순간이동한 뒤 연결선을 따라 이동한다
+  segmentRestarts: boolean[];
   valid: boolean;
   labelMid: Pt | null;
 }
@@ -327,16 +332,17 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
   if (anim.path.kind === 'edge' && anim.path.edgeId) {
     const edge = data.edges.find((e) => e.id === anim.path.edgeId);
     if (!edge || !map.get(edge.source) || !map.get(edge.target)) {
-      return { points: [], centers: [], stepIndices: [], segmentHasEdge: [], valid: false, labelMid: null };
+      return { points: [], centers: [], stepIndices: [], segmentHasEdge: [], segmentRestarts: [], valid: false, labelMid: null };
     }
     const seg = edgeSegmentPoints(edge, map, edge.source, edge.target, data);
-    if (!seg) return { points: [], centers: [], stepIndices: [], segmentHasEdge: [], valid: false, labelMid: null };
+    if (!seg) return { points: [], centers: [], stepIndices: [], segmentHasEdge: [], segmentRestarts: [], valid: false, labelMid: null };
     const centers = [nodeCenter(map.get(edge.source)!), nodeCenter(map.get(edge.target)!)];
     return {
       points: seg,
       centers,
       stepIndices: [0, seg.length - 1],
       segmentHasEdge: [true],
+      segmentRestarts: [false],
       valid: true,
       labelMid: pointAlongPolyline(seg, 0.5),
     };
@@ -352,6 +358,7 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
       centers,
       stepIndices: centers.map((_, i) => i),
       segmentHasEdge: centers.map(() => false),
+      segmentRestarts: centers.map(() => false),
       valid: false,
       labelMid: null,
     };
@@ -382,7 +389,9 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
       : data.edges.find((e) => e.source === aId && e.target === bId) ||
         storedEdge ||
         connectingEdgeBetween(data, aId, bId);
-    const seg = edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
+    // 재시작 구간은 연결선이 있어도 따라가지 않고 끊어서 이동한다
+    const isRestart = Boolean(anim.path.restarts?.[i - 1]);
+    const seg = !isRestart && edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
     segmentHasEdge.push(Boolean(seg));
     const useSeg = seg || [centers[i - 1], centers[i]];
     if (points.length === 0) points.push(useSeg[0]);
@@ -394,6 +403,7 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
     centers,
     stepIndices,
     segmentHasEdge,
+    segmentRestarts: segmentHasEdge.map((_, i) => Boolean(anim.path.restarts?.[i])),
     valid: true,
     labelMid: pointAlongPolyline(points, 0.5),
   };
@@ -447,6 +457,7 @@ export default function Editor({
   const [speed, setSpeed] = useState(1);
   const [previewAnimIds, setPreviewAnimIds] = useState<string[]>([]);
   const [disabledAnimIds, setDisabledAnimIds] = useState<string[]>([]);
+  const [collapsedAnimIds, setCollapsedAnimIds] = useState<string[]>([]);
   const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
@@ -1599,19 +1610,25 @@ export default function Editor({
   };
 
   // 개별 애니메이션의 단계(노드 순서)를 교체하고 구간별 연결선을 다시 계산한다
-  const setAnimPathNodes = (animId: string, nodeIds: string[]) => {
+  const setAnimPathNodes = (animId: string, nodeIds: string[], restarts?: boolean[]) => {
     updateData(
       (d) => {
         const a = d.animations.find((x) => x.id === animId);
         if (!a) return;
         a.path.nodeIds = nodeIds;
+        const effectiveRestarts = restarts ?? a.path.restarts ?? [];
         a.path.edgeIds = nodeIds.slice(1).map((toId, idx) => {
+          // 재시작 구간은 연결선이 있어도 끊어서 이동하므로 edgeId를 null로 남긴다
+          if (effectiveRestarts[idx]) return null;
           const fromId = nodeIds[idx];
           const found =
             d.edges.find((e) => e.source === fromId && e.target === toId) ||
             d.edges.find((e) => e.source === toId && e.target === fromId);
           return found ? found.id : null;
         });
+        const segCount = Math.max(0, nodeIds.length - 1);
+        const srcRestarts = restarts ?? a.path.restarts ?? [];
+        a.path.restarts = Array.from({ length: segCount }, (_, i) => Boolean(srcRestarts[i]));
         if (a.path.kind === 'edge') a.path.kind = 'custom';
       },
       { key: `anim:${animId}` },
@@ -1619,31 +1636,41 @@ export default function Editor({
   };
 
   // 선택된 노드(선택 순서대로) 또는 선택된 연결선을 애니메이션 단계 끝에 추가한다.
-  // 이미 지난 단계로 되돌아가지 않도록, 겹치는 시작 부분은 빼고 이어 붙인다.
+  // 연결선을 선택하면 그 구간을 통째로 이어 붙이고, 시작 부분은 순간이동으로 끊어서 들어간다.
   const addSelectedAsSteps = (anim: AnimationDef) => {
     if (readonly || !data) return;
+    const current = anim.path.nodeIds;
+    const last = current[current.length - 1];
     let toAdd: string[] = [];
+    let restartSegment = -1;
     if (selectedNodes.length > 0) {
       toAdd = selectedNodes.map((n) => n.id);
+      // 마지막 단계와 겹치는 부분은 중복 추가하지 않는다 (예: 1→2 뒤에 2,3 선택 시 1→2→3)
+      const maxOverlap = Math.min(current.length, toAdd.length);
+      for (let k = maxOverlap; k > 0; k--) {
+        if (current.slice(-k).every((id, i) => id === toAdd[i])) {
+          toAdd = toAdd.slice(k);
+          break;
+        }
+      }
+      // 이미 지난 단계로 되돌아가는 노드가 앞에 있으면 빼고 이어 붙인다 (마지막 하나는 재방문으로 유지)
+      while (toAdd.length > 1 && current.includes(toAdd[0])) toAdd = toAdd.slice(1);
     } else if (selectedEdgeIds.length === 1) {
-      // 연결선을 선택하면 방향대로 도착 노드만 이어 붙인다 (연결이 없으면 순간이동해 도착)
       const e = data.edges.find((x) => x.id === selectedEdgeIds[0]);
-      if (e) toAdd = [e.target];
-    }
-    if (toAdd.length === 0) return;
-    const current = anim.path.nodeIds;
-    // 마지막 단계와 겹치는 부분은 중복 추가하지 않는다 (예: 1→2 뒤에 2,3 선택 시 1→2→3)
-    const maxOverlap = Math.min(current.length, toAdd.length);
-    for (let k = maxOverlap; k > 0; k--) {
-      if (current.slice(-k).every((id, i) => id === toAdd[i])) {
-        toAdd = toAdd.slice(k);
-        break;
+      if (e) {
+        if (last === e.source) {
+          toAdd = [e.target];
+        } else if (last !== e.target) {
+          // 현재 끝과 이어지지 않은 연결선이면 시작 노드로 순간이동한 뒤 구간을 따라 이동한다
+          toAdd = [e.source, e.target];
+          restartSegment = current.length - 1;
+        }
       }
     }
-    // 이미 지난 단계로 되돌아가는 노드가 앞에 있으면 빼고 이어 붙인다 (마지막 하나는 재방문으로 유지)
-    while (toAdd.length > 1 && current.includes(toAdd[0])) toAdd = toAdd.slice(1);
     if (toAdd.length === 0) return;
-    setAnimPathNodes(anim.id, [...current, ...toAdd]);
+    const baseRestarts = Array.from({ length: Math.max(0, current.length - 1) }, (_, i) => Boolean(anim.path.restarts?.[i]));
+    if (restartSegment >= 0 && restartSegment < baseRestarts.length) baseRestarts[restartSegment] = true;
+    setAnimPathNodes(anim.id, [...current, ...toAdd], baseRestarts);
   };
 
   const buildSteps = (animIds: string[]): PreviewStep[] => {
@@ -1742,6 +1769,19 @@ export default function Editor({
           setIconPos(toStep.point);
           return;
         }
+        // 재시작 구간이 섞여 있으면 여러 구간을 한 번에 건너뛰지 않고, 인접 구간이면 시작으로 순간이동한 뒤 따라 이동한다
+        const restartRel = route.segmentRestarts.slice(lo, hi).findIndex(Boolean);
+        if (restartRel >= 0 && hi - lo === 1) {
+          iconPosRef.current = route.centers[lo];
+          setIconPos(route.centers[lo]);
+        } else if (restartRel >= 0) {
+          animTokenRef.current += 1;
+          lastDurationRef.current = 200;
+          setTravelDir(null);
+          iconPosRef.current = toStep.point;
+          setIconPos(toStep.point);
+          return;
+        }
         travel = route.points.slice(route.stepIndices[lo], route.stepIndices[hi] + 1);
         if (idx < fromIdx) travel = [...travel].reverse();
       }
@@ -1813,6 +1853,7 @@ export default function Editor({
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
     setDisabledAnimIds([]);
+    setCollapsedAnimIds([]);
     setTravelDir(null);
     setIsMoving(false);
     stepPhaseRef.current = 'forward';
@@ -2538,6 +2579,7 @@ export default function Editor({
                     .map((s, globalIdx) => ({ s, globalIdx }))
                     .filter((x) => x.s.animId === aid);
                   const isDisabled = disabledAnimIds.includes(aid);
+                  const isCollapsed = collapsedAnimIds.includes(aid);
                   const displaySteps = isDisabled
                     ? buildSteps([aid]).map((s, localIdx) => ({ s, globalIdx: -1, localIdx }))
                     : animSteps.map((x) => ({ ...x, localIdx: x.s.animStepIdx }));
@@ -2565,6 +2607,19 @@ export default function Editor({
                           dragAnimRef.current = null;
                         }}
                       >
+                        <button
+                          type="button"
+                          className="step-group-collapse"
+                          title={isCollapsed ? '펼치기' : '접기'}
+                          aria-label={isCollapsed ? '애니메이션 목록 펼치기' : '애니메이션 목록 접기'}
+                          aria-expanded={!isCollapsed}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCollapsedAnimIds((prev) => (prev.includes(aid) ? prev.filter((x) => x !== aid) : [...prev, aid]));
+                          }}
+                        >
+                          {isCollapsed ? '▸' : '▾'}
+                        </button>
                         <span className="step-group-drag">⠿</span>
                         <span className="step-group-name">{anim.name}</span>
                         <span className="step-group-count">{displaySteps.length}단계</span>
@@ -2572,7 +2627,7 @@ export default function Editor({
                         <button type="button" className="step-group-btn" title="위로 이동" aria-label="위로 이동" disabled={gi === 0} onClick={() => moveAnimTo(aid, gi - 1)}>↑</button>
                         <button type="button" className="step-group-btn" title="아래로 이동" aria-label="아래로 이동" disabled={gi === previewAnimIds.length - 1} onClick={() => moveAnimTo(aid, gi + 1)}>↓</button>
                       </div>
-                      {displaySteps.map(({ s, globalIdx, localIdx }) => (
+                      {!isCollapsed && displaySteps.map(({ s, globalIdx, localIdx }) => (
                         <button
                           key={`${s.animId}-${localIdx}`}
                           type="button"
@@ -3573,7 +3628,7 @@ export default function Editor({
                                     aria-label="단계 제거"
                                     title="단계 제거"
                                     disabled={readonly}
-                                    onClick={() => setAnimPathNodes(anim.id, anim.path.nodeIds.filter((_, i) => i !== idx))}
+                                    onClick={() => setAnimPathNodes(anim.id, anim.path.nodeIds.filter((_, i) => i !== idx), (anim.path.restarts || []).filter((_, i) => i !== idx))}
                                   >
                                     ×
                                   </button>
