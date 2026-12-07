@@ -3583,6 +3583,8 @@ export default function Editor({
                             {!valid && <span className="badge-invalid">참조 오류</span>}
                           </div>
                         </div>
+                      </div>
+                      <div className="anim-card-actions">
                         <button
                           type="button"
                           className="btn ghost sm anim-add-btn"
