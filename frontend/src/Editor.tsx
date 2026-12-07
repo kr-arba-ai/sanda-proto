@@ -246,6 +246,8 @@ interface RouteInfo {
   points: Pt[];
   centers: Pt[];
   stepIndices: number[];
+  // 구간별(단계 i→i+1) 연결선 사용 여부. false면 이동이 끊겨 순간이동한다
+  segmentHasEdge: boolean[];
   valid: boolean;
   labelMid: Pt | null;
 }
@@ -325,15 +327,16 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
   if (anim.path.kind === 'edge' && anim.path.edgeId) {
     const edge = data.edges.find((e) => e.id === anim.path.edgeId);
     if (!edge || !map.get(edge.source) || !map.get(edge.target)) {
-      return { points: [], centers: [], stepIndices: [], valid: false, labelMid: null };
+      return { points: [], centers: [], stepIndices: [], segmentHasEdge: [], valid: false, labelMid: null };
     }
     const seg = edgeSegmentPoints(edge, map, edge.source, edge.target, data);
-    if (!seg) return { points: [], centers: [], stepIndices: [], valid: false, labelMid: null };
+    if (!seg) return { points: [], centers: [], stepIndices: [], segmentHasEdge: [], valid: false, labelMid: null };
     const centers = [nodeCenter(map.get(edge.source)!), nodeCenter(map.get(edge.target)!)];
     return {
       points: seg,
       centers,
       stepIndices: [0, seg.length - 1],
+      segmentHasEdge: [true],
       valid: true,
       labelMid: pointAlongPolyline(seg, 0.5),
     };
@@ -348,14 +351,16 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
       points: centers,
       centers,
       stepIndices: centers.map((_, i) => i),
+      segmentHasEdge: centers.map(() => false),
       valid: false,
       labelMid: null,
     };
   }
   // 노드-연결선-노드-연결선-노드 체인에서는 기존 연결선을 따라가고,
-  // 연결선이 없는 구간만 직선으로 잇는다.
+  // 연결선이 없는 구간은 표시상으로만 직선으로 잇고 이동은 끊어서 순간이동한다.
   const points: Pt[] = [];
   const stepIndices: number[] = [0];
+  const segmentHasEdge: boolean[] = [];
   for (let i = 1; i < centers.length; i++) {
     const aId = anim.path.nodeIds[i - 1];
     const bId = anim.path.nodeIds[i];
@@ -378,6 +383,7 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
         storedEdge ||
         connectingEdgeBetween(data, aId, bId);
     const seg = edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
+    segmentHasEdge.push(Boolean(seg));
     const useSeg = seg || [centers[i - 1], centers[i]];
     if (points.length === 0) points.push(useSeg[0]);
     points.push(...useSeg.slice(1));
@@ -387,6 +393,7 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
     points,
     centers,
     stepIndices,
+    segmentHasEdge,
     valid: true,
     labelMid: pointAlongPolyline(points, 0.5),
   };
@@ -1697,6 +1704,15 @@ export default function Editor({
         const route = buildRoute(anim, data);
         const lo = Math.min(fromStep.animStepIdx, toStep.animStepIdx);
         const hi = Math.max(fromStep.animStepIdx, toStep.animStepIdx);
+        // 연결선이 없는 구간이 섞여 있으면 직선으로 이동하지 않고 끊어서 순간이동한다
+        if (route.segmentHasEdge.slice(lo, hi).some((h) => !h)) {
+          animTokenRef.current += 1;
+          lastDurationRef.current = 200;
+          setTravelDir(null);
+          iconPosRef.current = toStep.point;
+          setIconPos(toStep.point);
+          return;
+        }
         travel = route.points.slice(route.stepIndices[lo], route.stepIndices[hi] + 1);
         if (idx < fromIdx) travel = [...travel].reverse();
       }
