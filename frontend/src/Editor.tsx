@@ -2016,10 +2016,7 @@ export default function Editor({
           className="canvas-area"
           tabIndex={0}
           style={{
-            backgroundImage:
-              'radial-gradient(#d9deeb 1.2px, transparent 1.2px), linear-gradient(180deg,#ffffff,#f7f8ff)',
-            backgroundSize: `${GRID_SIZE * camera.zoom}px ${GRID_SIZE * camera.zoom}px`,
-            backgroundPosition: `${camera.x}px ${camera.y}px`,
+            backgroundImage: 'linear-gradient(180deg,#ffffff,#f7f8ff)',
             cursor: panMode || spaceDown ? 'grab' : 'default',
           }}
           onPointerDown={handleCanvasPointerDown}
