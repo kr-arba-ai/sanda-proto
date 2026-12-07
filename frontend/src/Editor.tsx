@@ -2308,6 +2308,19 @@ export default function Editor({
   }, [preview]);
 
   const renderNodeContent = (node: DiagramNode) => {
+    // 어떤 노드 타입이든 URL이 있으면 링크 칩을 표시한다
+    const urlChip = node.url ? (
+      <a
+        className="node-url"
+        href={node.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        🔗 {node.url}
+      </a>
+    ) : null;
     if (node.type === 'image') {
       return (
         <>
@@ -2319,6 +2332,7 @@ export default function Editor({
           ) : (
             <div className="node-placeholder">이미지를 업로드하거나 붙여넣으세요</div>
           )}
+          {urlChip}
         </>
       );
     }
@@ -2334,6 +2348,7 @@ export default function Editor({
           ) : (
             <div className="node-placeholder">SVG를 붙여넣거나 코드를 입력하세요</div>
           )}
+          {urlChip}
         </>
       );
     }
@@ -2345,6 +2360,7 @@ export default function Editor({
           </div>
           <div className="node-icon-big">{node.icon || '★'}</div>
           {node.text && <div className="node-text" style={{ textAlign: 'center' }}>{node.text}</div>}
+          {urlChip}
         </>
       );
     }
@@ -2406,6 +2422,7 @@ export default function Editor({
             텍스트를 입력하세요 (더블클릭)
           </div>
         )}
+        {urlChip}
       </div>
     );
   };
@@ -3128,7 +3145,6 @@ export default function Editor({
                   ) : (
                     renderNodeContent(node)
                   )}
-                  {node.url && node.type !== 'link' && editingNodeId !== node.id && <span className="node-url">🔗 {node.url}</span>}
                   {!preview && !readonly && (
                     <div className="node-resize-handle" title="크기 변경" onPointerDown={(e) => startResize(e, node)} />
                   )}
