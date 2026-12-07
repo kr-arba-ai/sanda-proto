@@ -110,6 +110,20 @@
 
 ---
 
+## 6라운드 — 기술 스택과 채택 이유 추가
+
+### 지시사항
+
+- 기획문서에 기술스택과 채택 이유 추가
+
+### 작업사항
+
+- [x] `PLANNING.md` 9장을 "기술 스택과 채택 이유"로 확장 (기획 문서 v0.3)
+- [x] 프론트엔드/백엔드 분리 이유와 채택하지 않은 방향(에디터 Rust WASM) 기록
+- [x] React+TypeScript, Rust+Axum+Tokio, WebSocket, SQLite→PostgreSQL, 로컬→Object Storage, OAuth 2.0 구조 등 항목별 채택 이유 정리
+
+---
+
 ## 이후 라운드
 
 새 지시가 있을 때 아래 형식으로 계속 추가합니다.
