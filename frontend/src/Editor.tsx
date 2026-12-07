@@ -1407,6 +1407,13 @@ export default function Editor({
       return;
     }
     if (idx === fromIdx) return;
+    // 이전 단계로 돌아갈 때는 애니메이션 없이 원래 위치로 즉시 복귀한다
+    if (idx < fromIdx) {
+      animTokenRef.current += 1;
+      iconPosRef.current = toStep.point;
+      setIconPos(toStep.point);
+      return;
+    }
     if (!data) return;
     const token = ++animTokenRef.current;
     let travel: Pt[] = [];
