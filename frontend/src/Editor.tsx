@@ -1581,6 +1581,15 @@ export default function Editor({
     let toAdd: string[] = [];
     if (selectedNodes.length > 0) {
       toAdd = selectedNodes.map((n) => n.id);
+      // 마지막 단계와 겹치는 부분은 중복 추가하지 않고 이어 붙인다 (예: 1→2 뒤에 2,3 선택 시 1→2→3)
+      const current = anim.path.nodeIds;
+      const maxOverlap = Math.min(current.length, toAdd.length);
+      for (let k = maxOverlap; k > 0; k--) {
+        if (current.slice(-k).every((id, i) => id === toAdd[i])) {
+          toAdd = toAdd.slice(k);
+          break;
+        }
+      }
     } else if (selectedEdgeIds.length === 1) {
       const e = data.edges.find((x) => x.id === selectedEdgeIds[0]);
       if (e) {
@@ -3446,7 +3455,7 @@ export default function Editor({
                             </button>
                           </div>
                           <p className="desc" style={{ margin: 0 }}>
-                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 연결선 하나를 선택하면 이어지는 노드가 추가됩니다.
+                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어집니다. 연결선 하나를 선택하면 이어지는 노드가 추가됩니다.
                           </p>
                         </div>
                       </div>
