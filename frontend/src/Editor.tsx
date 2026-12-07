@@ -484,6 +484,7 @@ export default function Editor({
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [editIconAnimId, setEditIconAnimId] = useState<string | null>(null);
   const [editTargetNodeId, setEditTargetNodeId] = useState<string | null>(null);
+  const [editStartNodeId, setEditStartNodeId] = useState<string | null>(null);
   const [editActiveSeg, setEditActiveSeg] = useState<{ animId: string; segIdx: number } | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [isMoving, setIsMoving] = useState(false);
@@ -1876,6 +1877,7 @@ export default function Editor({
     cancelAnim();
     setEditIconAnimId(null);
     setEditTargetNodeId(null);
+    setEditStartNodeId(null);
     setEditActiveSeg(null);
     const steps = buildSteps(validIds);
     stepsRef.current = steps;
@@ -1907,6 +1909,7 @@ export default function Editor({
     const token = ++animTokenRef.current;
     setEditIconAnimId(animId);
     setEditTargetNodeId(a.path.nodeIds[target] || null);
+    setEditStartNodeId(target > 0 ? a.path.nodeIds[target - 1] || null : null);
     setEditActiveSeg(target > 0 ? { animId, segIdx: target - 1 } : null);
     const startCenter = target > 0 ? route.centers[target - 1] : route.centers[0];
     iconPosRef.current = startCenter;
@@ -1917,6 +1920,7 @@ export default function Editor({
         if (token !== animTokenRef.current) return;
         setEditIconAnimId(null);
         setEditTargetNodeId(null);
+        setEditStartNodeId(null);
         setEditActiveSeg(null);
         setIconPos(null);
         iconPosRef.current = null;
@@ -2402,8 +2406,13 @@ export default function Editor({
   };
 
   const currentAnim = previewSteps[stepIdx]?.animId;
-  // 애니메이션 동작 중인 노드(프리뷰 단계 노드 / 편집 재생 목표 노드)를 강조한다
+  // 애니메이션 동작 중인 노드(목표 노드와 출발 노드)를 강조한다
   const animActiveNodeId = preview ? previewSteps[stepIdx]?.nodeId : editTargetNodeId;
+  const animFromNodeId = preview
+    ? stepIdx > 0 && previewSteps[stepIdx - 1]?.animId === previewSteps[stepIdx]?.animId
+      ? previewSteps[stepIdx - 1].nodeId
+      : null
+    : editStartNodeId;
   // 이동 중이 아닐 때는 아이콘 방향을 다음 이동 방향에 맞춘다
   const displayDir = ((): 'forward' | 'backward' | null => {
     if (isMoving && travelDir) {
@@ -2642,14 +2651,14 @@ export default function Editor({
                 <span className="dot" />
                 프리뷰 모드 — 단계 목록이나 다음 단계 버튼을 클릭해 진행하세요
               </div>
+              {previewSteps[stepIdx]?.animName && (
+                <div className="step-list-current-out" title={previewSteps[stepIdx].animName}>
+                  {previewSteps[stepIdx].animName}
+                </div>
+              )}
               <aside className="step-list-card">
                 <div className="step-list-head">
                   <h4>단계별 진행</h4>
-                  {previewSteps[stepIdx]?.animName && (
-                    <span className="step-list-current" title={previewSteps[stepIdx].animName}>
-                      {previewSteps[stepIdx].animName}
-                    </span>
-                  )}
                 </div>
                 <p>각 단계를 클릭하면 아이콘이 해당 위치까지 이동합니다.</p>
                 {previewAnimIds.map((aid, gi) => {
@@ -3036,7 +3045,7 @@ export default function Editor({
                 <div
                   key={node.id}
                   data-node-id={node.id}
-                  className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${animActiveNodeId === node.id ? 'anim-active' : ''} ${readonly ? 'readonly' : ''}`}
+                  className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${animActiveNodeId === node.id || animFromNodeId === node.id ? 'anim-active' : ''} ${readonly ? 'readonly' : ''}`}
                   style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: 10 + node.z }}
                   onPointerDown={(e) => handleNodePointerDown(e, node)}
                   onDoubleClick={(e) => {

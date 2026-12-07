@@ -330,7 +330,7 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .step-list-card { position: fixed; left: 18px; top: 76px; width: 250px; z-index: 80; background: rgba(255,255,255,.95); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 15px; max-height: calc(100% - 190px); overflow-y: auto; }
 .step-list-card h4 { margin: 0; font-size: 13.5px; flex: none; }
 .step-list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-width: 0; }
-.step-list-current { font-size: 12px; font-weight: 800; color: var(--primary-dark); background: var(--primary-soft); border-radius: 999px; padding: 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.step-list-current-out { position: fixed; left: 278px; top: 76px; z-index: 80; max-width: 260px; font-size: 12px; font-weight: 800; color: var(--primary-dark); background: var(--primary-soft); border: 1px solid #c7d2fe; border-radius: 999px; padding: 5px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 6px 16px rgba(79,70,229,.16); }
 .step-group { margin-bottom: 12px; }
 .step-group-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: #eef2ff; border: 1px solid #dbe2ff; border-radius: 11px; margin-bottom: 7px; cursor: grab; }
 .step-group-collapse { border: 0; background: transparent; color: #667085; cursor: pointer; padding: 0 2px; font-size: 11px; line-height: 1; flex: none; }
@@ -384,7 +384,7 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
   .ws-grid, .doc-grid { grid-template-columns: 1fr; }
   .editor-main { grid-template-columns: 54px minmax(0,1fr); }
   .inspector { display: none; }
-  .step-list-card { display: none; }
+  .step-list-card, .step-list-current-out { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .orb, .bg-dots, .float-a, .float-b, .float-c, .edge-flow, .anim-route, .moving-icon::after { animation: none !important; }
