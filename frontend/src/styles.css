@@ -200,23 +200,17 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .rail button:disabled { opacity: .4; cursor: not-allowed; }
 .rail .sep { width: 26px; height: 1px; background: var(--line); margin: 7px 0; }
 
-.canvas-area { position: relative; overflow: auto; background: linear-gradient(180deg,#ffffff,#f7f8ff); outline: none; }
+.canvas-area { position: relative; overflow: hidden; background: linear-gradient(180deg,#ffffff,#f7f8ff); outline: none; }
 .canvas-area::before { content: ""; position: fixed; width: 520px; height: 520px; right: -180px; top: 40px; border-radius: 50%; background: radial-gradient(circle, rgba(99,102,241,.12), transparent 65%); pointer-events: none; }
-.world-scale { position: relative; margin: 26px auto 40px; }
-.world {
-  position: absolute; left: 0; top: 0; width: 1200px; height: 720px; transform-origin: top left;
-  background-color: #ffffff; border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
-  box-shadow: 0 24px 60px rgba(22,32,51,.12);
-  background-image: radial-gradient(#d9deeb 1.2px, transparent 1.2px); background-size: 24px 24px;
-}
-.edge-svg { position: absolute; inset: 0; z-index: 2; overflow: visible; }
-.route-svg { position: absolute; inset: 0; z-index: 55; overflow: visible; pointer-events: none; }
+.stage { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.edge-svg { position: absolute; left: 0; top: 0; z-index: 2; overflow: visible; }
+.route-svg { position: absolute; left: 0; top: 0; z-index: 55; overflow: visible; pointer-events: none; }
 .edge-flow { stroke-dasharray: 6 7; animation: dashFlow 1s linear infinite; }
 .anim-route { stroke-dasharray: 9 7; animation: dashFlow 1.1s linear infinite; }
 @keyframes dashFlow { to { stroke-dashoffset: -26; } }
 .group-box-render { position: absolute; border: 1.8px dashed #818cf8; background: rgba(99,102,241,.055); border-radius: 18px; z-index: 1; pointer-events: none; }
 .group-label { position: absolute; left: 12px; top: -14px; background: #fff; border: 1px solid #c7d2fe; color: #4338ca; font-size: 12px; font-weight: 800; border-radius: 999px; padding: 4px 11px; box-shadow: 0 4px 12px rgba(79,70,229,.14); }
-.route-label-wrap { position: absolute; z-index: 56; transform: translate(-50%, 0); background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; font-size: 12.5px; font-weight: 800; border-radius: 999px; padding: 5px 13px; box-shadow: 0 6px 16px rgba(13,148,136,.16); pointer-events: none; white-space: nowrap; }
+.route-label-wrap { position: absolute; z-index: 56; transform: translate(-50%, -50%); background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; font-size: 12.5px; font-weight: 800; border-radius: 999px; padding: 5px 13px; box-shadow: 0 6px 16px rgba(13,148,136,.16); pointer-events: none; white-space: nowrap; }
 
 .node-card {
   position: absolute; background: linear-gradient(180deg,#ffffff,#f7f9ff); border: 1.8px solid #c7d2fe;

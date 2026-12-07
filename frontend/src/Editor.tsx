@@ -15,8 +15,7 @@ import type {
 } from './types';
 import { uid } from './types';
 
-const WORLD_W = 1200;
-const WORLD_H = 720;
+// 무한 캔버스: 좌표계는 무한하며 카메라는 {x, y, zoom}으로 표현한다
 
 type Pt = { x: number; y: number };
 
@@ -204,6 +203,30 @@ function connectingEdgeBetween(data: DiagramData, a: string, b: string): Diagram
   );
 }
 
+/** 연결선 라벨의 중심 위치(곡선 중간에서 위쪽으로 띄운 지점)와 크기 */
+function edgeLabelRect(edge: DiagramEdge, map: Map<string, DiagramNode>) {
+  if (!edge.label) return null;
+  const seg = edgeSegmentPoints(edge, map, edge.source, edge.target);
+  if (!seg || seg.length < 3) return null;
+  const midIdx = Math.floor(seg.length / 2);
+  const p = seg[midIdx];
+  const p0 = seg[Math.max(0, midIdx - 2)];
+  const p1 = seg[Math.min(seg.length - 1, midIdx + 2)];
+  let dx = p1.x - p0.x;
+  let dy = p1.y - p0.y;
+  const len = Math.hypot(dx, dy) || 1;
+  dx /= len;
+  dy /= len;
+  let nx = -dy;
+  let ny = dx;
+  if (ny > 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const w = edge.label.length * 8.5 + 20;
+  return { x: p.x + nx * 18, y: p.y + ny * 18, w, h: 20, text: edge.label };
+}
+
 function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
   const map = new Map(data.nodes.map((n) => [n.id, n]));
   if (anim.path.kind === 'edge' && anim.path.edgeId) {
@@ -266,6 +289,7 @@ interface HistorySnap {
 
 interface PreviewStep {
   animId: string;
+  animName: string;
   nodeId: string;
   label: string;
   animStepIdx: number;
@@ -291,7 +315,9 @@ export default function Editor({
   const [tab, setTab] = useState<'props' | 'anim'>('props');
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
-  const [zoom, setZoom] = useState(0.72);
+  const [camera, setCamera] = useState({ x: 32, y: 32, zoom: 0.72 });
+  const [panMode, setPanMode] = useState(false);
+  const [spaceDown, setSpaceDown] = useState(false);
   const [connectMode, setConnectMode] = useState(false);
   const [pendingSource, setPendingSource] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
@@ -306,6 +332,7 @@ export default function Editor({
   const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
+  const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [comboChecked, setComboChecked] = useState<string[]>([]);
   const [comboMode, setComboMode] = useState<'sequential' | 'concurrent'>('sequential');
   const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -352,6 +379,114 @@ export default function Editor({
   const animTokenRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const counterRef = useRef(0);
+  const canvasRef = useRef<HTMLElement | null>(null);
+  const cameraRef = useRef(camera);
+  const spaceRef = useRef(false);
+  const fittedRef = useRef(false);
+  useEffect(() => {
+    cameraRef.current = camera;
+  }, [camera]);
+
+  // Space를 누른 동안 팬(이동) 모드
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const t = e.target as HTMLElement;
+      const tag = t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || t.isContentEditable) return;
+      e.preventDefault();
+      spaceRef.current = true;
+      setSpaceDown(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      spaceRef.current = false;
+      setSpaceDown(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, []);
+
+  const contentBounds = (d?: DiagramData | null) => {
+    const src = d || latestRef.current;
+    if (!src || src.nodes.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    src.nodes.forEach((n) => {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + n.w);
+      maxY = Math.max(maxY, n.y + n.h);
+    });
+    src.groups.forEach((g) => {
+      g.nodeIds.forEach((id) => {
+        const n = src.nodes.find((x) => x.id === id);
+        if (!n) return;
+        minX = Math.min(minX, n.x - 22);
+        minY = Math.min(minY, n.y - 22);
+        maxX = Math.max(maxX, n.x + n.w + 22);
+        maxY = Math.max(maxY, n.y + n.h + 22);
+      });
+    });
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX - 16, y: minY - 16, w: maxX - minX + 32, h: maxY - minY + 32 };
+  };
+
+  const zoomAt = (clientX: number, clientY: number, nextRaw: number) => {
+    const container = canvasRef.current;
+    const cam = cameraRef.current;
+    const next = Math.max(0.12, Math.min(2.5, nextRaw));
+    if (!container) {
+      setCamera((c) => ({ ...c, zoom: next }));
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    const wx = (clientX - rect.left - cam.x) / cam.zoom;
+    const wy = (clientY - rect.top - cam.y) / cam.zoom;
+    setCamera({ zoom: next, x: clientX - rect.left - wx * next, y: clientY - rect.top - wy * next });
+  };
+
+  const zoomAtCenter = (factor: number) => {
+    const container = canvasRef.current;
+    const cam = cameraRef.current;
+    if (!container) {
+      setCamera((c) => ({ ...c, zoom: Math.max(0.12, Math.min(2.5, c.zoom * factor)) }));
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, cam.zoom * factor);
+  };
+
+  const fitView = (d?: DiagramData | null) => {
+    const container = canvasRef.current;
+    const cw = container?.clientWidth || 1200;
+    const ch = container?.clientHeight || 700;
+    const b = contentBounds(d || data);
+    if (!b) {
+      setCamera({ x: 32, y: 32, zoom: 0.72 });
+      return;
+    }
+    const pad = 56;
+    const zoomRaw = Math.min((cw - pad * 2) / Math.max(1, b.w), (ch - pad * 2) / Math.max(1, b.h));
+    const zoom = Math.max(0.12, Math.min(1.25, zoomRaw));
+    setCamera({ zoom, x: (cw - b.w * zoom) / 2 - b.x * zoom, y: (ch - b.h * zoom) / 2 - b.y * zoom });
+  };
+
+  // 처음 열 때 전체 내용을 화면에 맞춘다
+  useEffect(() => {
+    if (loaded && data && !fittedRef.current) {
+      fittedRef.current = true;
+      const raf = requestAnimationFrame(() => fitView(data));
+      return () => cancelAnimationFrame(raf);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, data]);
 
   const readonly = role === 'viewer';
 
@@ -491,8 +626,14 @@ export default function Editor({
 
   const nextPos = () => {
     counterRef.current += 1;
-    const c = counterRef.current % 7;
-    return { x: 430 + c * 28, y: 250 + c * 22 };
+    const c = counterRef.current % 5;
+    const container = canvasRef.current;
+    const cam = cameraRef.current;
+    const cw = container?.clientWidth || 1200;
+    const ch = container?.clientHeight || 700;
+    const cx = (cw / 2 - cam.x) / cam.zoom;
+    const cy = (ch / 2 - cam.y) / cam.zoom;
+    return { x: cx - 110 + c * 26, y: cy - 56 + c * 24 };
   };
 
   const addNode = (type: NodeType, partial: Partial<DiagramNode> = {}) => {
@@ -638,8 +779,8 @@ export default function Editor({
     const startY = e.clientY;
     let pushed = false;
     const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / zoom;
-      const dy = (ev.clientY - startY) / zoom;
+      const dx = (ev.clientX - startX) / cameraRef.current.zoom;
+      const dy = (ev.clientY - startY) / cameraRef.current.zoom;
       if (!pushed && Math.hypot(dx, dy) > 3) {
         pushHistory();
         pushed = true;
@@ -650,8 +791,8 @@ export default function Editor({
         next.nodes.forEach((n) => {
           const origin = starts.get(n.id);
           if (origin) {
-            n.x = Math.max(0, Math.min(WORLD_W - 40, origin.x + dx));
-            n.y = Math.max(0, Math.min(WORLD_H - 30, origin.y + dy));
+            n.x = origin.x + dx;
+            n.y = origin.y + dy;
           }
         });
         return next;
@@ -666,16 +807,35 @@ export default function Editor({
   };
 
   const worldCoordsFromClient = (clientX: number, clientY: number): Pt => {
-    const rect = worldRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return { x: 0, y: 0 };
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const cam = cameraRef.current;
+    if (!rect) return { x: 0, y: 0 };
     return {
-      x: Math.max(0, Math.min(WORLD_W, ((clientX - rect.left) / rect.width) * WORLD_W)),
-      y: Math.max(0, Math.min(WORLD_H, ((clientY - rect.top) / rect.height) * WORLD_H)),
+      x: (clientX - rect.left - cam.x) / cam.zoom,
+      y: (clientY - rect.top - cam.y) / cam.zoom,
     };
   };
 
   // 드래그 선택: 워크스페이스 캔버스 전체(스크롤 영역 포함) 기준. Shift를 누르면 기존 선택에 추가한다.
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    const panTarget = e.target as HTMLElement;
+    if (panTarget.closest('.step-controls') || panTarget.closest('.step-list-card')) return;
+    // 팬(이동): 이동 도구, Space를 누른 상태, 또는 중간 버튼 드래그
+    if (panMode || spaceRef.current || e.button === 1) {
+      e.preventDefault();
+      const startClient = { x: e.clientX, y: e.clientY };
+      const startCam = { ...cameraRef.current };
+      const onMove = (ev: PointerEvent) => {
+        setCamera({ ...startCam, x: startCam.x + (ev.clientX - startClient.x), y: startCam.y + (ev.clientY - startClient.y) });
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      return;
+    }
     if (preview) return;
     const target = e.target as HTMLElement;
     if (
@@ -971,6 +1131,7 @@ export default function Editor({
         if (!node) return;
         steps.push({
           animId: aid,
+          animName: anim.name,
           nodeId: nid,
           label: `${anim.name} · ${idx + 1}/${ids.length} ${node.title}`,
           animStepIdx: idx,
@@ -994,6 +1155,7 @@ export default function Editor({
     const toStep = steps[idx];
     stepIdxRef.current = idx;
     setStepIdx(idx);
+    setTravelDir(idx > fromIdx ? 'forward' : idx < fromIdx ? 'backward' : null);
     if (!iconPosRef.current) {
       iconPosRef.current = toStep.point;
       setIconPos(toStep.point);
@@ -1074,6 +1236,7 @@ export default function Editor({
     stepsRef.current = steps;
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
+    setTravelDir(null);
     stepIdxRef.current = 0;
     setStepIdx(0);
     if (steps[0]) {
@@ -1115,31 +1278,32 @@ export default function Editor({
 
   const selectionBounds = () => {
     if (selectedNodes.length === 0) return null;
-    const minX = Math.max(0, Math.min(...selectedNodes.map((n) => n.x)) - 24);
-    const minY = Math.max(0, Math.min(...selectedNodes.map((n) => n.y)) - 24);
-    const maxX = Math.min(WORLD_W, Math.max(...selectedNodes.map((n) => n.x + n.w)) + 24);
-    const maxY = Math.min(WORLD_H, Math.max(...selectedNodes.map((n) => n.y + n.h)) + 24);
+    const minX = Math.min(...selectedNodes.map((n) => n.x)) - 24;
+    const minY = Math.min(...selectedNodes.map((n) => n.y)) - 24;
+    const maxX = Math.max(...selectedNodes.map((n) => n.x + n.w)) + 24;
+    const maxY = Math.max(...selectedNodes.map((n) => n.y + n.h)) + 24;
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   };
 
-  const cropDataUrl = async (dataUrl: string, bounds: { x: number; y: number; w: number; h: number }) => {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const im = new Image();
-      im.onload = () => resolve(im);
-      im.onerror = reject;
-      im.src = dataUrl;
-    });
-    const scaleX = img.width / WORLD_W;
-    const scaleY = img.height / WORLD_H;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bounds.w * scaleX));
-    canvas.height = Math.max(1, Math.round(bounds.h * scaleY));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return dataUrl;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, bounds.x * scaleX, bounds.y * scaleY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/png');
+  const visibleBounds = () => {
+    const container = canvasRef.current;
+    const cam = cameraRef.current;
+    const w = container?.clientWidth || 1200;
+    const h = container?.clientHeight || 700;
+    return { x: (0 - cam.x) / cam.zoom, y: (0 - cam.y) / cam.zoom, w: w / cam.zoom, h: h / cam.zoom };
+  };
+
+  // 무한 캔버스의 스테이지를 내보내기 범위만큼 잘라 오프스크린에 복제해 캡처 대상으로 만든다
+  const prepareExportElement = (bounds: { x: number; y: number; w: number; h: number }) => {
+    const stage = worldRef.current;
+    if (!stage) return null;
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = `position:fixed;left:-100000px;top:0;width:${bounds.w}px;height:${bounds.h}px;overflow:hidden;background:#ffffff;`;
+    const clone = stage.cloneNode(true) as HTMLElement;
+    clone.style.cssText = `position:absolute;left:${-bounds.x}px;top:${-bounds.y}px;width:${bounds.w}px;height:${bounds.h}px;transform:none;overflow:visible;`;
+    wrapper.appendChild(clone);
+    document.body.appendChild(wrapper);
+    return wrapper;
   };
 
   const doExport = async (scope: 'full' | 'selection', format: 'png' | 'jpg' | 'svg' | 'pdf' | 'json') => {
@@ -1149,14 +1313,15 @@ export default function Editor({
       downloadBlob(`${title || 'diagram'}.json`, new Blob([JSON.stringify({ title, data }, null, 2)], { type: 'application/json' }));
       return;
     }
-    const el = worldRef.current;
-    if (!el) return;
-    const bounds = scope === 'selection' ? selectionBounds() : null;
+    if (!worldRef.current) return;
+    const bounds = scope === 'selection' ? selectionBounds() : contentBounds(data) || visibleBounds();
     if (scope === 'selection' && !bounds) {
       window.alert('내보낼 노드를 먼저 선택하세요.');
       return;
     }
+    if (!bounds) return;
     setExporting(true);
+    let wrapper: HTMLDivElement | null = null;
     try {
       const selectedIds = new Set(selectedNodeIds);
       const filter = (node: Node): boolean => {
@@ -1170,30 +1335,23 @@ export default function Editor({
         return true;
       };
       const baseName = title || 'diagram';
+      wrapper = prepareExportElement(bounds);
+      if (!wrapper) throw new Error('내보내기 준비 실패');
+      await new Promise((r) => window.setTimeout(r, 80));
       if (format === 'svg') {
-        let svgText = await toSvg(el, { filter, backgroundColor: '#ffffff' });
-        if (bounds) {
-          svgText = svgText.replace(/width="[^"]*"/, `width="${Math.round(bounds.w)}"`).replace(/height="[^"]*"/, `height="${Math.round(bounds.h)}"`);
-          svgText = svgText.replace(/viewBox="[^"]*"/, `viewBox="${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}"`);
-        }
+        const svgText = await toSvg(wrapper, { filter, backgroundColor: '#ffffff' });
         downloadBlob(`${baseName}.svg`, new Blob([svgText], { type: 'image/svg+xml' }));
       } else if (format === 'png' || format === 'jpg') {
         const maker = format === 'png' ? toPng : toJpeg;
-        let dataUrl = await maker(el, { filter, pixelRatio: 2, backgroundColor: '#ffffff', quality: 0.92 });
-        if (bounds) dataUrl = await cropDataUrl(dataUrl, bounds);
+        const dataUrl = await maker(wrapper, { filter, pixelRatio: 2, backgroundColor: '#ffffff', quality: 0.92 });
         const a = document.createElement('a');
         a.href = dataUrl;
         a.download = `${baseName}.${format}`;
         a.click();
       } else if (format === 'pdf') {
-        let dataUrl = await toPng(el, { filter, pixelRatio: 2, backgroundColor: '#ffffff' });
-        let w = WORLD_W;
-        let h = WORLD_H;
-        if (bounds) {
-          dataUrl = await cropDataUrl(dataUrl, bounds);
-          w = bounds.w;
-          h = bounds.h;
-        }
+        const dataUrl = await toPng(wrapper, { filter, pixelRatio: 2, backgroundColor: '#ffffff' });
+        const w = bounds.w;
+        const h = bounds.h;
         const pdf = new jsPDF({ orientation: w >= h ? 'landscape' : 'portrait', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
         pdf.addImage(dataUrl, 'PNG', 0, 0, w, h);
         pdf.save(`${baseName}.pdf`);
@@ -1201,6 +1359,7 @@ export default function Editor({
     } catch (e) {
       window.alert(e instanceof Error ? `내보내기 실패: ${e.message}` : '내보내기 실패');
     } finally {
+      wrapper?.remove();
       setExporting(false);
     }
   };
@@ -1228,6 +1387,75 @@ export default function Editor({
     data.animations.forEach((a) => map.set(a.id, buildRoute(a, data)));
     return map;
   }, [data]);
+
+  // 애니메이션 이름 라벨 위치: 노드/연결선 라벨/다른 라벨과 겹치지 않는 후보를 고른다
+  const routeLabelPlacements = useMemo(() => {
+    const result = new Map<string, Pt>();
+    if (!data) return result;
+    type Rect = { x: number; y: number; w: number; h: number };
+    const obstacles: Rect[] = [];
+    data.nodes.forEach((n) => obstacles.push({ x: n.x - 6, y: n.y - 6, w: n.w + 12, h: n.h + 12 }));
+    data.edges.forEach((e) => {
+      const lr = edgeLabelRect(e, nodeMap);
+      if (lr) obstacles.push({ x: lr.x - lr.w / 2, y: lr.y - lr.h / 2, w: lr.w, h: lr.h });
+    });
+    const overlapArea = (a: Rect, b: Rect) => {
+      const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+      const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+      return ox * oy;
+    };
+    const currentId = preview ? previewSteps[stepIdx]?.animId : undefined;
+    const animsToShow = preview
+      ? data.animations.filter((a) => a.id === currentId)
+      : data.animations;
+    animsToShow.forEach((anim) => {
+      const route = routeInfos.get(anim.id);
+      if (!route?.valid || route.points.length < 2) return;
+      const w = Math.ceil(anim.name.length * 13 + 28);
+      const h = 28;
+      let best: Pt | null = null;
+      let bestScore = Infinity;
+      const fractions = [0.5, 0.35, 0.65, 0.2, 0.8, 0.12, 0.88];
+      const offsets = [26, -26, 42, -42, 16, -16, 0];
+      fractions.forEach((f) => {
+        const p = pointAlongPolyline(route.points, f);
+        const idxf = Math.round(f * (route.points.length - 1));
+        const p0 = route.points[Math.max(0, idxf - 2)];
+        const p1 = route.points[Math.min(route.points.length - 1, idxf + 2)];
+        let dx = p1.x - p0.x;
+        let dy = p1.y - p0.y;
+        const len = Math.hypot(dx, dy) || 1;
+        dx /= len;
+        dy /= len;
+        let nx = -dy;
+        let ny = dx;
+        if (ny > 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        offsets.forEach((off) => {
+          const cx = p.x + nx * off;
+          const cy = p.y + ny * off;
+          const rect: Rect = { x: cx - w / 2, y: cy - h / 2, w, h };
+          let score = 0;
+          obstacles.forEach((o) => {
+            score += overlapArea(rect, o);
+          });
+          if (score < bestScore - 0.001) {
+            bestScore = score;
+            best = { x: cx, y: cy };
+          }
+        });
+      });
+      const chosen = best as Pt | null;
+      if (chosen) {
+        result.set(anim.id, chosen);
+        obstacles.push({ x: chosen.x - w / 2, y: chosen.y - h / 2, w, h });
+      }
+    });
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, nodeMap, routeInfos, preview, stepIdx]);
 
   // animateToStep 가 최신 iconPos 를 쓰도록 preview 진입 시 위치 동기화
   useEffect(() => {
@@ -1387,7 +1615,8 @@ export default function Editor({
       <div className={`editor-main ${preview ? 'preview' : ''}`}>
         {!preview && (
           <aside className="rail" aria-label="편집 도구">
-            <button type="button" className={!connectMode ? 'on' : ''} title="선택" onClick={() => { setConnectMode(false); setPendingSource(null); }}>➤</button>
+            <button type="button" className={panMode ? 'on' : ''} title="이동 (팬) - 빈 곳 드래그 또는 Space+드래그" onClick={() => setPanMode((v) => !v)}>✥</button>
+            <button type="button" className={!connectMode && !panMode ? 'on' : ''} title="선택" onClick={() => { setConnectMode(false); setPanMode(false); setPendingSource(null); }}>➤</button>
             <button type="button" title="텍스트 노드" disabled={!canEdit} onClick={() => addNode('text')}>⊞</button>
             <button type="button" title="텍스트 입력 노드" disabled={!canEdit} onClick={() => addNode('text', { title: '새 텍스트', icon: 'T' })}>T</button>
             <button type="button" title="이미지 노드 (파일 선택)" disabled={!canEdit} onClick={() => fileInputRef.current?.click()}>▣</button>
@@ -1413,10 +1642,26 @@ export default function Editor({
         )}
 
         <main
+          ref={canvasRef}
           className="canvas-area"
           tabIndex={0}
+          style={{
+            backgroundImage:
+              'radial-gradient(#d9deeb 1.2px, transparent 1.2px), linear-gradient(180deg,#ffffff,#f7f8ff)',
+            backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
+            backgroundPosition: `${camera.x}px ${camera.y}px`,
+            cursor: panMode || spaceDown ? 'grab' : 'default',
+          }}
           onPaste={(e) => void handlePaste(e)}
           onPointerDown={handleCanvasPointerDown}
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              zoomAt(e.clientX, e.clientY, cameraRef.current.zoom * Math.exp(-e.deltaY * 0.0015));
+            } else {
+              setCamera((c) => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }));
+            }
+          }}
         >
           {preview && (
             <>
@@ -1446,8 +1691,15 @@ export default function Editor({
                 <button type="button" className="ctl-btn" onClick={() => animateToStep(0)}>처음부터</button>
                 <button type="button" className="ctl-btn" disabled={stepIdx === 0} onClick={() => animateToStep(stepIdx - 1)}>◀ 이전</button>
                 <div className="now">
-                  <b>{previewSteps[stepIdx]?.label.split('·').slice(1).join('·').trim() || '준비'}</b>
-                  <span>{previewSteps.length ? `${stepIdx + 1} / ${previewSteps.length} 단계` : ''}</span>
+                  <b>
+                    {travelDir === 'backward' ? '← ' : travelDir === 'forward' ? '→ ' : ''}
+                    {previewSteps[stepIdx]?.label.split('·').slice(1).join('·').trim() || '준비'}
+                  </b>
+                  <span>
+                    {previewSteps.length
+                      ? `${stepIdx + 1} / ${previewSteps.length} 단계${previewSteps[stepIdx]?.animName ? ` · ${previewSteps[stepIdx].animName}` : ''}`
+                      : ''}
+                  </span>
                 </div>
                 <button type="button" className="ctl-btn next" disabled={stepIdx >= previewSteps.length - 1} onClick={() => animateToStep(stepIdx + 1)}>
                   다음 단계 ▶
@@ -1464,12 +1716,11 @@ export default function Editor({
             </>
           )}
 
-          <div className="world-scale" style={{ width: WORLD_W * zoom, height: WORLD_H * zoom }}>
-            <div
-              ref={worldRef}
-              className="world"
-              style={{ transform: `scale(${zoom})` }}
-            >
+          <div
+            ref={worldRef}
+            className="stage"
+            style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}
+          >
               {/* 그룹 */}
               {data.groups.map((g) => {
                 const box = groupBBoxes.get(g.id);
@@ -1487,7 +1738,7 @@ export default function Editor({
               })}
 
               {/* 연결선 */}
-              <svg className="edge-svg" data-edge-layer="true" width={WORLD_W} height={WORLD_H} viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}>
+              <svg className="edge-svg" data-edge-layer="true" width={1} height={1} style={{ left: 0, top: 0, overflow: 'visible' }}>
                 <defs>
                   <marker id="arrowHead" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto">
                     <path d="M1,1 L11,6 L1,11 Z" fill="#6366f1" />
@@ -1506,7 +1757,7 @@ export default function Editor({
                   if (!d) return null;
                   const sNode = nodeMap.get(edge.source);
                   const tNode = nodeMap.get(edge.target);
-                  const mid = sNode && tNode ? { x: (nodeCenter(sNode).x + nodeCenter(tNode).x) / 2, y: (nodeCenter(sNode).y + nodeCenter(tNode).y) / 2 - 10 } : null;
+                  const lr = edgeLabelRect(edge, nodeMap);
                   return (
                     <g key={edge.id}>
                       <path
@@ -1564,10 +1815,13 @@ export default function Editor({
                           />
                         </>
                       )}
-                      {edge.label && mid && (
-                        <text x={mid.x} y={mid.y} textAnchor="middle" fontSize="12" fontWeight="700" fill="#4f46e5" pointerEvents="none">
-                          {edge.label}
-                        </text>
+                      {lr && (
+                        <g pointerEvents="none">
+                          <rect x={lr.x - lr.w / 2} y={lr.y - lr.h / 2} width={lr.w} height={lr.h} rx={lr.h / 2} fill="#ffffff" opacity={0.92} stroke="#c7d2fe" />
+                          <text x={lr.x} y={lr.y} textAnchor="middle" dominantBaseline="central" fontSize="12" fontWeight="700" fill="#4f46e5">
+                            {lr.text}
+                          </text>
+                        </g>
                       )}
                     </g>
                   );
@@ -1575,7 +1829,7 @@ export default function Editor({
               </svg>
 
               {/* 애니메이션 경로 */}
-              <svg className="route-svg" data-route-layer="true" width={WORLD_W} height={WORLD_H} viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}>
+              <svg className="route-svg" data-route-layer="true" width={1} height={1} style={{ left: 0, top: 0, overflow: 'visible' }}>
                 <defs>
                   <marker id="arrowTealHead" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto">
                     <path d="M1,1 L11,6 L1,11 Z" fill="#0d9488" />
@@ -1609,21 +1863,21 @@ export default function Editor({
               </svg>
               {!preview &&
                 data.animations.map((anim) => {
-                  const route = routeInfos.get(anim.id);
-                  if (!route?.valid || !route.labelMid) return null;
+                  const pos = routeLabelPlacements.get(anim.id);
+                  if (!pos) return null;
                   return (
-                    <div key={`lbl-${anim.id}`} data-export-exclude="true" className="route-label-wrap" style={{ left: route.labelMid.x, top: route.labelMid.y + 12 }}>
+                    <div key={`lbl-${anim.id}`} data-export-exclude="true" className="route-label-wrap" style={{ left: pos.x, top: pos.y }}>
                       {anim.name}
                     </div>
                   );
                 })}
               {preview &&
                 previewAnimIds.map((aid) => {
-                  const route = routeInfos.get(aid);
+                  const pos = routeLabelPlacements.get(aid);
                   const anim = data.animations.find((a) => a.id === aid);
-                  if (!route?.valid || !route.labelMid || currentAnim !== aid) return null;
+                  if (!pos || currentAnim !== aid) return null;
                   return (
-                    <div key={`plbl-${aid}`} data-export-exclude="true" className="route-label-wrap" style={{ left: route.labelMid.x, top: route.labelMid.y + 12 }}>
+                    <div key={`plbl-${aid}`} data-export-exclude="true" className="route-label-wrap" style={{ left: pos.x, top: pos.y }}>
                       {anim?.name}
                     </div>
                   );
@@ -1672,22 +1926,22 @@ export default function Editor({
                   ▶
                 </div>
               )}
-            </div>
           </div>
 
           {!preview && (
             <>
               <div className="zoom">
-                <button type="button" onClick={() => setZoom((z) => Math.max(0.3, +(z - 0.1).toFixed(2)))}>−</button>
-                <span>{Math.round(zoom * 100)}%</span>
-                <button type="button" onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}>+</button>
+                <button type="button" onClick={() => zoomAtCenter(1 / 1.2)}>−</button>
+                <span>{Math.round(camera.zoom * 100)}%</span>
+                <button type="button" onClick={() => zoomAtCenter(1.2)}>+</button>
+                <button type="button" title="전체 보기" aria-label="전체 보기" onClick={() => fitView()}>⛶</button>
               </div>
               <div className="canvas-hint">
                 {connectMode
                   ? pendingSource
                     ? '연결할 대상 노드를 클릭하세요'
                     : '연결 시작 노드를 클릭하세요'
-                  : '드래그 선택 · Shift 클릭/드래그 다중선택 · 노드 드래그 이동 · Ctrl+Z 실행취소'}
+                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 휠 이동/Ctrl+휠 줌 · Ctrl+Z 실행취소'}
               </div>
             </>
           )}
@@ -2145,7 +2399,7 @@ export default function Editor({
 
       {!preview && (
         <footer className="statusbar">
-          <span>캔버스 <b>1200 × 720</b></span>
+          <span>캔버스 <b>무한</b></span>
           <span>노드 <b>{data.nodes.length}</b></span>
           <span>연결선 <b>{data.edges.length}</b></span>
           <span>그룹 <b>{data.groups.length}</b></span>
