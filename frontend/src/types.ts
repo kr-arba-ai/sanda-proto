@@ -77,7 +77,12 @@ export interface AnimationDef {
   id: string;
   name: string;
   moving: MovingObject;
-  path: { kind: 'edge' | 'custom'; edgeId: string | null; nodeIds: string[] };
+  path: {
+    kind: 'edge' | 'custom';
+    edgeId: string | null;
+    nodeIds: string[];
+    edgeIds?: (string | null)[];
+  };
   speed: number;
 }
 

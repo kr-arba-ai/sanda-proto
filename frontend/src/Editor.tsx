@@ -69,6 +69,9 @@ function cleanDiagram(raw: any): DiagramData {
         kind: a.path?.kind === 'edge' ? 'edge' : 'custom',
         edgeId: a.path?.edgeId ? String(a.path.edgeId) : null,
         nodeIds: (Array.isArray(a.path?.nodeIds) ? a.path.nodeIds : []).map(String),
+        edgeIds: Array.isArray(a.path?.edgeIds)
+          ? a.path.edgeIds.map((x: any) => (x ? String(x) : null))
+          : undefined,
       },
       speed: Number(a.speed || 1),
     })),
@@ -313,7 +316,14 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
   for (let i = 1; i < centers.length; i++) {
     const aId = anim.path.nodeIds[i - 1];
     const bId = anim.path.nodeIds[i];
-    const edge = connectingEdgeBetween(data, aId, bId);
+    const storedId = anim.path.edgeIds?.[i - 1];
+    const storedEdge = storedId ? data.edges.find((e) => e.id === storedId) : undefined;
+    const edge =
+      storedEdge &&
+      ((storedEdge.source === aId && storedEdge.target === bId) ||
+        (storedEdge.source === bId && storedEdge.target === aId))
+        ? storedEdge
+        : connectingEdgeBetween(data, aId, bId);
     const seg = edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
     const useSeg = seg || [centers[i - 1], centers[i]];
     if (points.length === 0) points.push(useSeg[0]);
@@ -1119,11 +1129,18 @@ export default function Editor({
       window.alert('애니메이션 경로를 만들 노드를 2개 이상 순서대로 선택하세요.');
       return;
     }
+    const edgeIds = selectedNodeIds.slice(1).map((toId, idx) => {
+      const fromId = selectedNodeIds[idx];
+      const found =
+        (data?.edges || []).find((e) => e.source === fromId && e.target === toId) ||
+        (data?.edges || []).find((e) => e.source === toId && e.target === fromId);
+      return found ? found.id : null;
+    });
     const anim: AnimationDef = {
       id: uid(),
       name: `애니메이션 ${(data?.animations.length || 0) + 1}`,
       moving: { kind: 'icon', label: '▶', text: '' },
-      path: { kind: 'custom', edgeId: null, nodeIds: [...selectedNodeIds] },
+      path: { kind: 'custom', edgeId: null, nodeIds: [...selectedNodeIds], edgeIds },
       speed: 1,
     };
     updateData((d) => {
@@ -1160,11 +1177,13 @@ export default function Editor({
     const start = [...nodesInEdges].sort((a, b) => (adjacency.get(a)?.length || 0) - (adjacency.get(b)?.length || 0))[0];
     const seq: string[] = [start];
     const used = new Set<string>();
+    const orderedEdgeIds: string[] = [];
     let current = start;
     while (used.size < edges.length) {
       const nextEdge = (adjacency.get(current) || []).find((e) => !used.has(e.id));
       if (!nextEdge) break;
       used.add(nextEdge.id);
+      orderedEdgeIds.push(nextEdge.id);
       const nextNode = nextEdge.source === current ? nextEdge.target : nextEdge.source;
       if (seq.includes(nextNode)) break;
       seq.push(nextNode);
@@ -1178,7 +1197,7 @@ export default function Editor({
       id: uid(),
       name: `연결선 체인 애니메이션 ${(data.animations.length || 0) + 1}`,
       moving: { kind: 'icon', label: '▶', text: '' },
-      path: { kind: 'custom', edgeId: null, nodeIds: seq },
+      path: { kind: 'custom', edgeId: null, nodeIds: seq, edgeIds: orderedEdgeIds },
       speed: 1,
     };
     updateData((d) => {

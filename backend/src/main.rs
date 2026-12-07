@@ -290,6 +290,80 @@ fn roundtrip_example_diagram() -> Value {
     })
 }
 
+fn anchors_example_diagram() -> Value {
+    json!({
+        "nodes": [
+            { "id": "anc-lbl-a", "type": "text", "title": "연결선 10개 왕복", "text": "가는 길 5개(위) · 돌아오는 길 5개(아래) 연결부를 순서대로 왕복", "url": "", "x": 80, "y": 36, "w": 380, "h": 64, "z": 1, "groupId": null, "icon": "↔" },
+            { "id": "anc-l", "type": "text", "title": "왼쪽 노드", "text": "오른쪽 변 연결부 10개", "url": "", "x": 120, "y": 140, "w": 200, "h": 420, "z": 2, "groupId": null, "icon": "L" },
+            { "id": "anc-r", "type": "text", "title": "오른쪽 노드", "text": "왼쪽 변 연결부 10개", "url": "", "x": 620, "y": 140, "w": 200, "h": 420, "z": 3, "groupId": null, "icon": "R" },
+            { "id": "anc-lbl-b", "type": "text", "title": "좌우 연결부 10개 왕복", "text": "가운데 노드 기준 왼쪽 5개 · 오른쪽 5개 연결부를 왕복", "url": "", "x": 80, "y": 640, "w": 380, "h": 64, "z": 4, "groupId": null, "icon": "↔" },
+            { "id": "anc-c", "type": "text", "title": "가운데 노드", "text": "왼쪽 연결부 5개 · 오른쪽 연결부 5개", "url": "", "x": 520, "y": 740, "w": 220, "h": 460, "z": 5, "groupId": null, "icon": "C" },
+            { "id": "anc-l1", "type": "text", "title": "왼쪽 1", "text": "", "url": "", "x": 120, "y": 768, "w": 200, "h": 68, "z": 6, "groupId": null, "icon": "1" },
+            { "id": "anc-l2", "type": "text", "title": "왼쪽 2", "text": "", "url": "", "x": 120, "y": 852, "w": 200, "h": 68, "z": 7, "groupId": null, "icon": "2" },
+            { "id": "anc-l3", "type": "text", "title": "왼쪽 3", "text": "", "url": "", "x": 120, "y": 936, "w": 200, "h": 68, "z": 8, "groupId": null, "icon": "3" },
+            { "id": "anc-l4", "type": "text", "title": "왼쪽 4", "text": "", "url": "", "x": 120, "y": 1020, "w": 200, "h": 68, "z": 9, "groupId": null, "icon": "4" },
+            { "id": "anc-l5", "type": "text", "title": "왼쪽 5", "text": "", "url": "", "x": 120, "y": 1104, "w": 200, "h": 68, "z": 10, "groupId": null, "icon": "5" },
+            { "id": "anc-r1", "type": "text", "title": "오른쪽 1", "text": "", "url": "", "x": 880, "y": 768, "w": 200, "h": 68, "z": 11, "groupId": null, "icon": "1" },
+            { "id": "anc-r2", "type": "text", "title": "오른쪽 2", "text": "", "url": "", "x": 880, "y": 852, "w": 200, "h": 68, "z": 12, "groupId": null, "icon": "2" },
+            { "id": "anc-r3", "type": "text", "title": "오른쪽 3", "text": "", "url": "", "x": 880, "y": 936, "w": 200, "h": 68, "z": 13, "groupId": null, "icon": "3" },
+            { "id": "anc-r4", "type": "text", "title": "오른쪽 4", "text": "", "url": "", "x": 880, "y": 1020, "w": 200, "h": 68, "z": 14, "groupId": null, "icon": "4" },
+            { "id": "anc-r5", "type": "text", "title": "오른쪽 5", "text": "", "url": "", "x": 880, "y": 1104, "w": 200, "h": 68, "z": 15, "groupId": null, "icon": "5" }
+        ],
+        "edges": [
+            { "id": "anc-e-f1", "source": "anc-l", "target": "anc-r", "arrow": "one", "label": "가는 길 1" },
+            { "id": "anc-e-f2", "source": "anc-l", "target": "anc-r", "arrow": "one", "label": "가는 길 2" },
+            { "id": "anc-e-f3", "source": "anc-l", "target": "anc-r", "arrow": "one", "label": "가는 길 3" },
+            { "id": "anc-e-f4", "source": "anc-l", "target": "anc-r", "arrow": "one", "label": "가는 길 4" },
+            { "id": "anc-e-f5", "source": "anc-l", "target": "anc-r", "arrow": "one", "label": "가는 길 5" },
+            { "id": "anc-e-b1", "source": "anc-r", "target": "anc-l", "arrow": "one", "label": "돌아오는 길 1" },
+            { "id": "anc-e-b2", "source": "anc-r", "target": "anc-l", "arrow": "one", "label": "돌아오는 길 2" },
+            { "id": "anc-e-b3", "source": "anc-r", "target": "anc-l", "arrow": "one", "label": "돌아오는 길 3" },
+            { "id": "anc-e-b4", "source": "anc-r", "target": "anc-l", "arrow": "one", "label": "돌아오는 길 4" },
+            { "id": "anc-e-b5", "source": "anc-r", "target": "anc-l", "arrow": "one", "label": "돌아오는 길 5" },
+            { "id": "anc-e-l1", "source": "anc-l1", "target": "anc-c", "arrow": "two", "label": "" },
+            { "id": "anc-e-l2", "source": "anc-l2", "target": "anc-c", "arrow": "two", "label": "" },
+            { "id": "anc-e-l3", "source": "anc-l3", "target": "anc-c", "arrow": "two", "label": "" },
+            { "id": "anc-e-l4", "source": "anc-l4", "target": "anc-c", "arrow": "two", "label": "" },
+            { "id": "anc-e-l5", "source": "anc-l5", "target": "anc-c", "arrow": "two", "label": "" },
+            { "id": "anc-e-r1", "source": "anc-c", "target": "anc-r1", "arrow": "two", "label": "" },
+            { "id": "anc-e-r2", "source": "anc-c", "target": "anc-r2", "arrow": "two", "label": "" },
+            { "id": "anc-e-r3", "source": "anc-c", "target": "anc-r3", "arrow": "two", "label": "" },
+            { "id": "anc-e-r4", "source": "anc-c", "target": "anc-r4", "arrow": "two", "label": "" },
+            { "id": "anc-e-r5", "source": "anc-c", "target": "anc-r5", "arrow": "two", "label": "" }
+        ],
+        "groups": [],
+        "animations": [
+            {
+                "id": "anc-a-lines",
+                "name": "연결선 10개 왕복 (→←)",
+                "moving": { "kind": "icon", "label": "▶", "text": "" },
+                "path": {
+                    "kind": "custom",
+                    "edgeId": null,
+                    "nodeIds": ["anc-l", "anc-r", "anc-l", "anc-r", "anc-l", "anc-r", "anc-l", "anc-r", "anc-l", "anc-r", "anc-l"],
+                    "edgeIds": ["anc-e-f1", "anc-e-b1", "anc-e-f2", "anc-e-b2", "anc-e-f3", "anc-e-b3", "anc-e-f4", "anc-e-b4", "anc-e-f5", "anc-e-b5"]
+                },
+                "speed": 1
+            },
+            {
+                "id": "anc-a-sides",
+                "name": "좌우 연결부 10개 왕복 (→←)",
+                "moving": { "kind": "icon", "label": "▶", "text": "" },
+                "path": {
+                    "kind": "custom",
+                    "edgeId": null,
+                    "nodeIds": ["anc-l1", "anc-c", "anc-r1", "anc-c", "anc-l2", "anc-c", "anc-r2", "anc-c", "anc-l3", "anc-c", "anc-r3", "anc-c", "anc-l4", "anc-c", "anc-r4", "anc-c", "anc-l5", "anc-c", "anc-r5", "anc-c"],
+                    "edgeIds": ["anc-e-l1", "anc-e-r1", "anc-e-r1", "anc-e-l2", "anc-e-l2", "anc-e-r2", "anc-e-r2", "anc-e-l3", "anc-e-l3", "anc-e-r3", "anc-e-r3", "anc-e-l4", "anc-e-l4", "anc-e-r4", "anc-e-r4", "anc-e-l5", "anc-e-l5", "anc-e-r5", "anc-e-r5"]
+                },
+                "speed": 1
+            }
+        ],
+        "combos": [
+            { "id": "anc-c-all", "name": "연결부 테스트 전체 (순차)", "animationIds": ["anc-a-lines", "anc-a-sides"], "mode": "sequential" }
+        ]
+    })
+}
+
 fn seed_test_users(conn: &Connection) {
     // user1 ~ user10 / 비밀번호 1234
     for i in 1..=10 {
@@ -393,6 +467,22 @@ fn seed_test_users(conn: &Connection) {
                 let _ = conn.execute(
                     "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
                     params![new_id(), ws_id, rt_title, roundtrip_example_diagram().to_string(), uid, t3],
+                );
+            }
+            // 연결부 10개 왕복 테스트 문서 (없을 때만 시드)
+            let anc_title = "연결부 10개 왕복 테스트";
+            let anc_exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM documents WHERE workspace_id = ?1 AND title = ?2)",
+                    params![ws_id, anc_title],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !anc_exists {
+                let t4 = now();
+                let _ = conn.execute(
+                    "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                    params![new_id(), ws_id, anc_title, anchors_example_diagram().to_string(), uid, t4],
                 );
             }
         }
