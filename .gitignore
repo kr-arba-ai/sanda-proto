@@ -1,0 +1,26 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / frontend
+node_modules/
+dist/
+build/
+
+# Environment & secrets
+.env
+.env.*
+
+# Local database (SQLite)
+*.db
+*.sqlite
+*.sqlite3
+
+# Uploaded local assets
+/uploads/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
