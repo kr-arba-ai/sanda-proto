@@ -476,6 +476,7 @@ export default function Editor({
     roleRef.current = role;
   }, [role]);
   const lastSavedJsonRef = useRef<string>('');
+  const pendingRemoteRef = useRef<{ data: DiagramData; title: string | null } | null>(null);
 
   const syncHistoryButtons = () => {
     setCanUndo(historyRef.current.past.length > 0);
@@ -683,21 +684,36 @@ export default function Editor({
             } else if (msg.type === 'thumbnail') {
               if (!msg.docId || msg.docId === docId) setThumbnailAssetId(msg.thumbnail_asset_id ?? null);
             } else if (msg.type === 'doc' && msg.data && latestRef.current) {
-              // 다른 문서의 메시지는 무시하고, 내 저장 메아리(같은 계정)는 적용하지 않아 내 작업이 되돌아가지 않게 한다
+              // 다른 문서의 메시지는 무시한다. 내 마지막 저장본과 동일한 메아리는 적용하지 않아
+              // 저장 이후의 내 변경이 되돌아가지 않게 하고, 같은 계정의 다른 창 변경은 동기화한다.
               const isOtherDoc = msg.docId && msg.docId !== docId;
-              const isSelf = msg.fromUserId && msg.fromUserId === currentUser.id;
-              if (!isOtherDoc && !isSelf) {
+              if (!isOtherDoc) {
                 const incoming = cleanDiagram(msg.data);
+                const incomingJson = JSON.stringify(incoming);
+                let savedDataJson: string | null = null;
+                try {
+                  savedDataJson = JSON.stringify(JSON.parse(lastSavedJsonRef.current).data);
+                } catch {
+                  savedDataJson = null;
+                }
+                const isEcho = savedDataJson !== null && incomingJson === savedDataJson;
                 const isDirty =
                   JSON.stringify({ title: titleRef.current, data: latestRef.current }) !== lastSavedJsonRef.current;
-                if (!isDirty && JSON.stringify(incoming) !== JSON.stringify(latestRef.current)) {
-                  applyingRemoteRef.current = true;
-                  setData(incoming);
-                  const nextTitle = msg.title ? String(msg.title) : titleRef.current;
-                  if (msg.title) setTitle(nextTitle);
-                  lastSavedJsonRef.current = JSON.stringify({ title: nextTitle, data: incoming });
-                  setRemoteNotice('다른 사용자의 변경이 실시간으로 반영되었습니다.');
-                  window.setTimeout(() => setRemoteNotice(''), 3500);
+                if (!isEcho && incomingJson !== JSON.stringify(latestRef.current)) {
+                  if (isDirty) {
+                    // 저장되지 않은 내 변경이 있으면 지금 덮어쓰지 않고, 내 저장이 끝난 뒤 반영하도록 보류한다
+                    pendingRemoteRef.current = { data: incoming, title: msg.title ? String(msg.title) : null };
+                    setRemoteNotice('다른 사용자의 변경이 있어 내 변경을 저장한 뒤 반영합니다.');
+                    window.setTimeout(() => setRemoteNotice(''), 3500);
+                  } else {
+                    applyingRemoteRef.current = true;
+                    setData(incoming);
+                    const nextTitle = msg.title ? String(msg.title) : titleRef.current;
+                    if (msg.title) setTitle(nextTitle);
+                    lastSavedJsonRef.current = JSON.stringify({ title: nextTitle, data: incoming });
+                    setRemoteNotice('다른 사용자의 변경이 실시간으로 반영되었습니다.');
+                    window.setTimeout(() => setRemoteNotice(''), 3500);
+                  }
                 }
               }
             } else if (msg.type === 'sync' && msg.data && !loadedRef.current) {
@@ -734,6 +750,18 @@ export default function Editor({
         await api.saveDocument(docId, title, data);
         lastSavedJsonRef.current = JSON.stringify({ title, data });
         setSaveState('saved');
+        // 내 변경이 없을 때 도착하지 못해 보류해 둔 상대 변경을 이제 반영한다
+        const pending = pendingRemoteRef.current;
+        if (pending) {
+          pendingRemoteRef.current = null;
+          applyingRemoteRef.current = true;
+          setData(pending.data);
+          const nextTitle = pending.title ?? title;
+          if (pending.title) setTitle(pending.title);
+          lastSavedJsonRef.current = JSON.stringify({ title: nextTitle, data: pending.data });
+          setRemoteNotice('다른 사용자의 변경이 실시간으로 반영되었습니다.');
+          window.setTimeout(() => setRemoteNotice(''), 3500);
+        }
       } catch {
         setSaveState('error');
       }
@@ -1590,32 +1618,32 @@ export default function Editor({
     );
   };
 
-  // 선택된 노드(선택 순서대로) 또는 선택된 연결선을 애니메이션 단계 끝에 추가한다
+  // 선택된 노드(선택 순서대로) 또는 선택된 연결선을 애니메이션 단계 끝에 추가한다.
+  // 이미 지난 단계로 되돌아가지 않도록, 겹치는 시작 부분은 빼고 이어 붙인다.
   const addSelectedAsSteps = (anim: AnimationDef) => {
     if (readonly || !data) return;
     let toAdd: string[] = [];
     if (selectedNodes.length > 0) {
       toAdd = selectedNodes.map((n) => n.id);
-      // 마지막 단계와 겹치는 부분은 중복 추가하지 않고 이어 붙인다 (예: 1→2 뒤에 2,3 선택 시 1→2→3)
-      const current = anim.path.nodeIds;
-      const maxOverlap = Math.min(current.length, toAdd.length);
-      for (let k = maxOverlap; k > 0; k--) {
-        if (current.slice(-k).every((id, i) => id === toAdd[i])) {
-          toAdd = toAdd.slice(k);
-          break;
-        }
-      }
     } else if (selectedEdgeIds.length === 1) {
+      // 연결선을 선택하면 방향대로 도착 노드만 이어 붙인다 (연결이 없으면 순간이동해 도착)
       const e = data.edges.find((x) => x.id === selectedEdgeIds[0]);
-      if (e) {
-        const last = anim.path.nodeIds[anim.path.nodeIds.length - 1];
-        if (last === e.source) toAdd = [e.target];
-        else if (last === e.target) toAdd = [e.source];
-        else toAdd = [e.source, e.target];
-      }
+      if (e) toAdd = [e.target];
     }
     if (toAdd.length === 0) return;
-    setAnimPathNodes(anim.id, [...anim.path.nodeIds, ...toAdd]);
+    const current = anim.path.nodeIds;
+    // 마지막 단계와 겹치는 부분은 중복 추가하지 않는다 (예: 1→2 뒤에 2,3 선택 시 1→2→3)
+    const maxOverlap = Math.min(current.length, toAdd.length);
+    for (let k = maxOverlap; k > 0; k--) {
+      if (current.slice(-k).every((id, i) => id === toAdd[i])) {
+        toAdd = toAdd.slice(k);
+        break;
+      }
+    }
+    // 이미 지난 단계로 되돌아가는 노드가 앞에 있으면 빼고 이어 붙인다 (마지막 하나는 재방문으로 유지)
+    while (toAdd.length > 1 && current.includes(toAdd[0])) toAdd = toAdd.slice(1);
+    if (toAdd.length === 0) return;
+    setAnimPathNodes(anim.id, [...current, ...toAdd]);
   };
 
   const buildSteps = (animIds: string[]): PreviewStep[] => {
@@ -1798,7 +1826,7 @@ export default function Editor({
     setPreview(true);
   };
 
-  // 편집 화면의 단계 칩 클릭 시 프리뷰 모드로 들어가지 않고, 편집 캔버스에서 그 단계까지 애니메이션을 재생해 보여준다
+  // 편집 화면의 단계 칩 클릭 시 프리뷰 모드로 들어가지 않고, 편집 캔버스에서 그 단계 구간만 보여준다
   const previewToStep = (animId: string, idx: number) => {
     if (!data || preview) return;
     const a = data.animations.find((x) => x.id === animId);
@@ -1808,8 +1836,9 @@ export default function Editor({
     const target = Math.max(0, Math.min(route.centers.length - 1, idx));
     const token = ++animTokenRef.current;
     setEditIconAnimId(animId);
-    iconPosRef.current = route.centers[0];
-    setIconPos(route.centers[0]);
+    const startCenter = target > 0 ? route.centers[target - 1] : route.centers[0];
+    iconPosRef.current = startCenter;
+    setIconPos(startCenter);
     setIsMoving(false);
     const finish = () => {
       window.setTimeout(() => {
@@ -1824,20 +1853,20 @@ export default function Editor({
       finish();
       return;
     }
-    // 연결선이 없는 구간이 섞여 있으면 직선으로 이동하지 않고 끊어서 순간이동한다
-    if (route.segmentHasEdge.slice(0, target).some((h) => !h)) {
+    // 이 구간의 연결선이 없으면 직선으로 이동하지 않고 끊어서 순간이동한다
+    if (!route.segmentHasEdge[target - 1]) {
       setTravelDir(null);
       iconPosRef.current = route.centers[target];
       setIconPos(route.centers[target]);
       finish();
       return;
     }
-    const travel = route.points.slice(0, route.stepIndices[target] + 1);
+    const travel = route.points.slice(route.stepIndices[target - 1], route.stepIndices[target] + 1);
     if (travel.length < 2) {
       finish();
       return;
     }
-    const from = route.centers[0];
+    const from = route.centers[target - 1];
     const to = route.centers[target];
     setTravelDir(
       Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) ? (to.x < from.x ? 'backward' : 'forward') : 'forward',
@@ -3563,7 +3592,7 @@ export default function Editor({
                             </button>
                           </div>
                           <p className="desc" style={{ margin: 0 }}>
-                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어집니다. 연결선 하나를 선택하면 이어지는 노드가 추가됩니다. 단계 칩을 클릭하면 그 단계까지 애니메이션을 재생해 볼 수 있습니다.
+                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어지며, 이미 지난 단계로 되돌아가지 않습니다. 연결선 하나를 선택하면 도착 노드만 이어집니다. 단계 칩을 클릭하면 그 단계 구간을 재생해 볼 수 있습니다.
                           </p>
                         </div>
                       </div>
