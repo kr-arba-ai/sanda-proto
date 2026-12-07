@@ -136,42 +136,67 @@ function edgeParallelOffset(edge: DiagramEdge, map: Map<string, DiagramNode>, da
   return { x: (-dy / len) * amt, y: (dx / len) * amt };
 }
 
-/** 연결부 앵커: 같은 방향 변에 연결선이 여러 개면 변을 따라 서로 다른 높이에 분리한다 */
+/** 연결부 앵커: 노드 위치 방향에 맞춰 좌/우 또는 위/아래 변을 고르고, 같은 변의 연결선은 변을 따라 분리한다 */
 function edgeAnchors(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData) {
   const s = map.get(edge.source);
   const t = map.get(edge.target);
   if (!s || !t) return null;
   const sc = nodeCenter(s);
   const tc = nodeCenter(t);
-  const toRight = tc.x >= sc.x;
-  const anchorY = (node: DiagramNode, side: string): number => {
+  const dxC = tc.x - sc.x;
+  const dyC = tc.y - sc.y;
+  const vertical = Math.abs(dyC) > Math.abs(dxC);
+  const anchorPos = (node: DiagramNode, side: string): number => {
     const incident = data.edges.filter((e) => {
       if (e.source !== node.id && e.target !== node.id) return false;
       const other = map.get(e.source === node.id ? e.target : e.source);
       if (!other) return false;
       const oc = nodeCenter(other);
       const nc = nodeCenter(node);
-      const otherSide = oc.x >= nc.x ? 'right' : 'left';
+      const otherSide = vertical ? (oc.y >= nc.y ? 'bottom' : 'top') : oc.x >= nc.x ? 'right' : 'left';
       return otherSide === side;
     });
     const idx = incident.findIndex((e) => e.id === edge.id);
-    if (idx < 0) return nodeCenter(node).y;
-    return node.y + node.h * ((idx + 1) / (incident.length + 1));
+    if (idx < 0) return vertical ? node.x + node.w / 2 : node.y + node.h / 2;
+    const frac = (idx + 1) / (incident.length + 1);
+    return vertical ? node.x + node.w * frac : node.y + node.h * frac;
   };
+  if (vertical) {
+    const down = dyC >= 0;
+    return {
+      sx: anchorPos(s, down ? 'bottom' : 'top'),
+      sy: down ? s.y + s.h : s.y,
+      tx: anchorPos(t, down ? 'top' : 'bottom'),
+      ty: down ? t.y : t.y + t.h,
+      vertical: true,
+    };
+  }
+  const toRight = dxC >= 0;
   return {
     sx: toRight ? s.x + s.w : s.x,
-    sy: anchorY(s, toRight ? 'right' : 'left'),
+    sy: anchorPos(s, toRight ? 'right' : 'left'),
     tx: toRight ? t.x : t.x + t.w,
-    ty: anchorY(t, toRight ? 'left' : 'right'),
+    ty: anchorPos(t, toRight ? 'left' : 'right'),
+    vertical: false,
   };
+}
+
+/** 앵커 방향에 맞춘 베지어 핸들(수평 연결은 가로, 수직 연결은 세로로 꺾인다) */
+function edgeHandles(a: { sx: number; sy: number; tx: number; ty: number; vertical: boolean }) {
+  if (a.vertical) {
+    const dy = Math.max(48, Math.abs(a.ty - a.sy) * 0.45) * (a.ty >= a.sy ? 1 : -1);
+    return { hx: 0, hy: dy };
+  }
+  const dx = Math.max(48, Math.abs(a.tx - a.sx) * 0.45) * (a.tx >= a.sx ? 1 : -1);
+  return { hx: dx, hy: 0 };
 }
 
 function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData): string | null {
   const a = edgeAnchors(edge, map, data);
   if (!a) return null;
-  const dx = Math.max(48, Math.abs(a.tx - a.sx) * 0.45) * (a.tx >= a.sx ? 1 : -1);
+  const { hx, hy } = edgeHandles(a);
   const off = edgeParallelOffset(edge, map, data);
-  return `M ${a.sx} ${a.sy} C ${a.sx + dx + off.x} ${a.sy + off.y}, ${a.tx - dx + off.x} ${a.ty + off.y}, ${a.tx} ${a.ty}`;
+  return `M ${a.sx} ${a.sy} C ${a.sx + hx + off.x} ${a.sy + hy + off.y}, ${a.tx - hx + off.x} ${a.ty - hy + off.y}, ${a.tx} ${a.ty}`;
 }
 
 function dist(a: Pt, b: Pt): number {
@@ -257,9 +282,9 @@ interface RouteInfo {
   labelMid: Pt | null;
 }
 
-function bezierSamples(sx: number, sy: number, tx: number, ty: number, dx: number, offX = 0, offY = 0): Pt[] {
-  const c1 = { x: sx + dx + offX, y: sy + offY };
-  const c2 = { x: tx - dx + offX, y: ty + offY };
+function bezierSamples(sx: number, sy: number, tx: number, ty: number, hx: number, hy: number, offX = 0, offY = 0): Pt[] {
+  const c1 = { x: sx + hx + offX, y: sy + hy + offY };
+  const c2 = { x: tx - hx + offX, y: ty - hy + offY };
   const pts: Pt[] = [];
   for (let i = 0; i <= 24; i++) {
     const t0 = i / 24;
@@ -287,9 +312,9 @@ function edgeSegmentPoints(
   if (!s || !t || !fromNode || !toNode) return null;
   const anchors = edgeAnchors(edge, map, data);
   if (!anchors) return null;
-  const dx = Math.max(48, Math.abs(anchors.tx - anchors.sx) * 0.45) * (anchors.tx >= anchors.sx ? 1 : -1);
+  const { hx, hy } = edgeHandles(anchors);
   const off = edgeParallelOffset(edge, map, data);
-  const samples = bezierSamples(anchors.sx, anchors.sy, anchors.tx, anchors.ty, dx, off.x, off.y);
+  const samples = bezierSamples(anchors.sx, anchors.sy, anchors.tx, anchors.ty, hx, hy, off.x, off.y);
   const forward = fromId === edge.source && toId === edge.target;
   const ordered = forward ? samples : [...samples].reverse();
   return [nodeCenter(fromNode), ...ordered, nodeCenter(toNode)];
