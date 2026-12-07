@@ -2945,8 +2945,10 @@ export default function Editor({
                       {Array.from({ length: segCount }, (_, segIdx) => {
                         const segPts = route.points.slice(route.stepIndices[segIdx], route.stepIndices[segIdx + 1] + 1);
                         if (segPts.length < 2) return null;
-                        const segs = routeSegmentsByLocation(segPts, data.nodes);
                         const isActiveSeg = segIdx === activeSegIdx;
+                        // 가이드 점선은 표시하지 않는다: 지금 지나가는 구간만 그리고 나머지는 그리지 않는다
+                        if (!isActiveSeg) return null;
+                        const segs = routeSegmentsByLocation(segPts, data.nodes);
                         const outOpacity = isActiveSeg ? 0.95 : preview ? (isCurrent ? 0.15 : 0.05) : 0.08;
                         const inOpacity = isActiveSeg ? 0.3 : preview ? (isCurrent ? 0.07 : 0.03) : 0.05;
                         return (
