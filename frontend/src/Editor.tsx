@@ -2376,7 +2376,18 @@ export default function Editor({
       return prev ? directionBetween(prev.point, cur.point) : travelDir;
     }
     const next = previewSteps[stepIdx + 1];
-    if (next) return directionBetween(cur.point, next.point);
+    if (next) {
+      // 다음 구간이 끊김(순간이동)이면 그 방향이 아니라 끊긴 뒤의 이동 방향을 향한다
+      const route = next.animId === cur.animId ? routeInfos.get(cur.animId) : undefined;
+      const segIdx = cur.animStepIdx;
+      const isCut = route ? !route.segmentHasEdge[segIdx] || route.segmentRestarts[segIdx] : false;
+      if (isCut) {
+        const after = previewSteps[stepIdx + 2];
+        if (after && after.animId === cur.animId) return directionBetween(next.point, after.point);
+        return 'forward';
+      }
+      return directionBetween(cur.point, next.point);
+    }
     if (loopMode === 'stepRepeat') {
       const prev = previewSteps[stepIdx - 1];
       return prev ? directionBetween(prev.point, cur.point) : travelDir;
@@ -2868,11 +2879,11 @@ export default function Editor({
               <svg className="route-svg" data-route-layer="true" width={1} height={1} style={{ left: 0, top: 0, overflow: 'visible' }}>
                 <defs>
                   <marker id="arrowTealHead" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto">
-                    <path d="M1,1 L11,6 L1,11 Z" fill="#0d9488" />
+                    <path d="M1,1 L11,6 L1,11 Z" fill="#14b8a6" />
                   </marker>
                   <linearGradient id="routeGrad" gradientUnits="userSpaceOnUse" x1="-500" y1="0" x2="1500" y2="0">
-                    <stop offset="0" stopColor="#2dd4bf" />
-                    <stop offset="1" stopColor="#0d9488" />
+                    <stop offset="0" stopColor="#5eead4" />
+                    <stop offset="1" stopColor="#14b8a6" />
                   </linearGradient>
                 </defs>
                 {(preview ? previewAnimIds : data.animations.map((a) => a.id)).map((aid) => {
@@ -2892,7 +2903,7 @@ export default function Editor({
                           strokeWidth={isCurrent ? 3.4 : 2.4}
                           strokeLinejoin="round"
                           strokeLinecap="round"
-                          opacity={preview ? (isCurrent ? 0.9 : 0.3) : 0.35}
+                          opacity={preview ? (isCurrent ? 0.55 : 0.18) : 0.2}
                           className="anim-route"
                           markerEnd={ri === segs.outside.length - 1 ? 'url(#arrowTealHead)' : undefined}
                         />
@@ -2906,7 +2917,7 @@ export default function Editor({
                           strokeWidth={isCurrent ? 2.6 : 1.8}
                           strokeLinejoin="round"
                           strokeLinecap="round"
-                          opacity={preview ? (isCurrent ? 0.2 : 0.08) : 0.12}
+                          opacity={preview ? (isCurrent ? 0.14 : 0.06) : 0.09}
                           className="anim-route"
                         />
                       ))}
