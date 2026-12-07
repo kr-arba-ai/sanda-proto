@@ -240,8 +240,8 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .node-card:active { cursor: grabbing; }
 .node-card.selected { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft), 0 14px 30px rgba(79,70,229,.22); }
 .node-card.connect-pending { border-color: var(--teal); box-shadow: 0 0 0 4px var(--teal-soft), 0 14px 30px rgba(13,148,136,.25); }
-.node-card.anim-active { border-color: var(--teal); box-shadow: 0 0 0 4px var(--teal-soft), 0 14px 34px rgba(13,148,136,.4); animation: animNodePulse 1.1s ease-in-out infinite; }
-@keyframes animNodePulse { 0%, 100% { box-shadow: 0 0 0 3px var(--teal-soft), 0 14px 30px rgba(13,148,136,.32); } 50% { box-shadow: 0 0 0 6px var(--teal-soft), 0 14px 36px rgba(13,148,136,.48); } }
+.node-card.anim-active { border-color: #5eead4; box-shadow: 0 0 0 3px rgba(45,212,191,.16), 0 10px 24px rgba(45,212,191,.16); animation: animNodePulse 1.8s ease-in-out infinite; }
+@keyframes animNodePulse { 0%, 100% { box-shadow: 0 0 0 3px rgba(45,212,191,.12), 0 10px 22px rgba(45,212,191,.12); } 50% { box-shadow: 0 0 0 4px rgba(45,212,191,.2), 0 10px 26px rgba(45,212,191,.2); } }
 .node-card.readonly { cursor: default; }
 .node-title { font-size: 15px; font-weight: 850; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
 .node-resize-handle { position: absolute; right: 5px; bottom: 5px; width: 16px; height: 16px; border-radius: 5px; background: var(--primary); border: 2px solid #fff; box-shadow: 0 2px 6px rgba(79,70,229,.45); opacity: 0; cursor: nwse-resize; z-index: 6; touch-action: none; }
