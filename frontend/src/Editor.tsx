@@ -389,9 +389,12 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
       : data.edges.find((e) => e.source === aId && e.target === bId) ||
         storedEdge ||
         connectingEdgeBetween(data, aId, bId);
-    // 재시작 구간은 연결선이 있어도 따라가지 않고 끊어서 이동한다
+    // 재시작 구간은 연결선이 있어도 따라가지 않고 끊어서 이동한다.
+    // 저장된 edgeId가 null인 구간도 끊김으로 보아(구 클라이언트가 재시작 표시를 지워도 유지) 따라가지 않는다.
     const isRestart = Boolean(anim.path.restarts?.[i - 1]);
-    const seg = !isRestart && edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
+    const storedIsNull =
+      Array.isArray(anim.path.edgeIds) && i - 1 < anim.path.edgeIds.length && anim.path.edgeIds[i - 1] === null;
+    const seg = !isRestart && !storedIsNull && edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
     segmentHasEdge.push(Boolean(seg));
     const useSeg = seg || [centers[i - 1], centers[i]];
     if (points.length === 0) points.push(useSeg[0]);
@@ -465,7 +468,7 @@ export default function Editor({
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [isMoving, setIsMoving] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
-  const [loopMode, setLoopMode] = useState<'stepRepeat' | 'repeat'>('repeat');
+  const [loopMode, setLoopMode] = useState<'none' | 'stepRepeat' | 'repeat'>('none');
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [groupNameDraft, setGroupNameDraft] = useState('');
@@ -1669,7 +1672,7 @@ export default function Editor({
     }
     if (toAdd.length === 0) return;
     const baseRestarts = Array.from({ length: Math.max(0, current.length - 1) }, (_, i) => Boolean(anim.path.restarts?.[i]));
-    if (restartSegment >= 0 && restartSegment < baseRestarts.length) baseRestarts[restartSegment] = true;
+    if (restartSegment >= 0) baseRestarts[restartSegment] = true;
     setAnimPathNodes(anim.id, [...current, ...toAdd], baseRestarts);
   };
 
@@ -2018,7 +2021,10 @@ export default function Editor({
     if (!preview || !autoPlay || previewSteps.length < 2) return;
     const timer = window.setTimeout(() => {
       const last = previewSteps.length - 1;
-      if (loopMode === 'repeat') {
+      if (loopMode === 'none') {
+        if (stepIdx >= last) setAutoPlay(false);
+        else animateToStep(stepIdx + 1);
+      } else if (loopMode === 'repeat') {
         animateToStep(stepIdx >= last ? 0 : stepIdx + 1);
       } else {
         // 단계 반복: 방금 재생한 구간을 그 자리에서 다시 재생 (왔다갔다 아님)
@@ -2678,6 +2684,9 @@ export default function Editor({
                   {autoPlay ? '❚❚ 일시정지' : '▶ 자동 재생'}
                 </button>
                 <div className="speed-group dark" aria-label="반복 방식">
+                  <button type="button" className={`speed-btn ${loopMode === 'none' ? 'on' : ''}`} onClick={() => setLoopMode('none')}>
+                    반복안함
+                  </button>
                   <button type="button" className={`speed-btn ${loopMode === 'repeat' ? 'on' : ''}`} onClick={() => setLoopMode('repeat')}>
                     처음부터 반복
                   </button>
@@ -2685,7 +2694,6 @@ export default function Editor({
                     단계 반복
                   </button>
                 </div>
-                <div className="divider-v" />
                 <div className="speed-group dark" aria-label="애니메이션 속도">
                   {[0.5, 1, 1.5, 2].map((v) => (
                     <button key={v} type="button" className={`speed-btn ${speed === v ? 'on' : ''}`} onClick={() => setSpeed(v)}>
