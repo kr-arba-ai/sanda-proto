@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanda Proto — HTML 목업</title>
+<style>
+  :root{
+    --primary:#4f46e5; --primary-dark:#4338ca; --primary-soft:#eef2ff;
+    --ink:#162033; --muted:#667085; --line:#e3e7f0; --bg:#eef0f7;
+    --panel:#ffffff; --teal:#0d9488; --teal-soft:#ccfbf1;
+    --amber:#f59e0b; --danger:#e11d48; --radius:16px;
+    --shadow:0 10px 30px rgba(22,32,51,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink);
+  }
+  button{font:inherit;cursor:pointer}
+  input,textarea{font:inherit}
+
+  .screen{display:none;min-height:100dvh}
+  .screen.active{display:block}
+
+  .btn{
+    border:1px solid transparent;border-radius:10px;padding:10px 16px;
+    font-size:14px;font-weight:600;background:#fff;color:var(--ink);
+    display:inline-flex;align-items:center;gap:8px;justify-content:center;
+    transition:.15s ease;
+  }
+  .btn.primary{background:var(--primary);color:#fff}
+  .btn.primary:hover{background:var(--primary-dark)}
+  .btn.ghost{border-color:var(--line)}
+  .btn.ghost:hover{background:#f7f8fc}
+  .btn.text{background:transparent;color:var(--primary);padding:6px 8px}
+  .btn.sm{padding:7px 12px;font-size:13px;border-radius:8px}
+
+  /* ---------- 페이지 이동 (목업 전용) ---------- */
+  .page-nav{
+    position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:999;
+    background:rgba(22,32,51,.92);color:#fff;border-radius:999px;padding:6px;
+    display:flex;gap:2px;align-items:center;box-shadow:0 12px 32px rgba(0,0,0,.25);
+    backdrop-filter:blur(6px);
+  }
+  .page-nav .label{font-size:11px;color:#a5b4fc;padding:0 10px 0 12px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+  .page-nav button{
+    border:0;background:transparent;color:#dbe1f2;border-radius:999px;
+    padding:7px 14px;font-size:13px;font-weight:600;white-space:nowrap;
+  }
+  .page-nav button:hover{background:rgba(255,255,255,.12);color:#fff}
+  .page-nav button.on{background:var(--primary);color:#fff}
+
+  /* ---------- 1. 로그인 ---------- */
+  .auth{display:grid;grid-template-columns:1.05fr .95fr;min-height:100dvh}
+  .auth-brand{
+    background:linear-gradient(150deg,#1e1b4b,#3730a3 55%,#4f46e5);
+    color:#fff;padding:56px 60px 96px;position:relative;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+  .auth-brand::after{
+    content:"";position:absolute;inset:auto -120px -180px auto;width:520px;height:520px;
+    border-radius:50%;background:rgba(255,255,255,.08);
+  }
+  .logo{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;letter-spacing:-.02em}
+  .logo-mark{
+    width:38px;height:38px;border-radius:11px;background:#fff;color:var(--primary);
+    display:grid;place-items:center;font-size:20px;font-weight:900;
+    box-shadow:0 6px 16px rgba(0,0,0,.25);
+  }
+  .auth-brand h1{font-size:38px;line-height:1.25;margin:64px 0 14px;letter-spacing:-.02em}
+  .auth-brand p{color:#c7d2fe;line-height:1.7;margin:0;max-width:440px}
+  .auth-feats{margin-top:38px;display:grid;gap:12px;max-width:440px;position:relative;z-index:1}
+  .auth-feats li{list-style:none;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);
+    border-radius:12px;padding:13px 16px;font-size:14px;display:flex;gap:10px;align-items:center}
+  .auth-feats ul{margin:0;padding:0;display:grid;gap:12px}
+  .auth-visual{margin-top:auto;position:relative;z-index:1}
+  .auth-side{background:#fff;display:flex;align-items:center;justify-content:center;padding:48px 24px 72px}
+  .auth-card{width:min(400px,100%)}
+  .auth-card h2{font-size:26px;margin:0 0 8px;letter-spacing:-.02em}
+  .auth-card .sub{color:var(--muted);font-size:14px;margin:0 0 24px;line-height:1.6}
+  .auth-tabs{display:flex;background:#f1f3f9;border-radius:12px;padding:4px;margin-bottom:24px}
+  .auth-tabs button{flex:1;border:0;background:transparent;padding:10px;border-radius:9px;font-weight:700;color:var(--muted)}
+  .auth-tabs button.on{background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
+  .field input,.field textarea{
+    width:100%;border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+    font-size:14px;background:#fff;outline:none;
+  }
+  .field input:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+  .auth-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin:4px 0 20px}
+  .auth-row label{display:flex;gap:7px;align-items:center}
+  .auth-card .btn.primary,.auth-card .btn.ghost{width:100%;padding:13px}
+  .divider{display:flex;align-items:center;gap:12px;color:#98a2b3;font-size:12px;margin:26px 0 16px}
+  .divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+  .sns-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .sns-btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:11px;font-weight:700;font-size:13px;position:relative}
+  .sns-btn:disabled{opacity:.55;cursor:not-allowed}
+  .soon{display:block;width:fit-content;margin:5px auto 0;font-size:10px;background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 7px;font-weight:800;white-space:nowrap}
+  .auth-note{margin-top:22px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);line-height:1.6}
+  .hidden{display:none!important}
+
+  /* ---------- 공통 상단바 ---------- */
+  .topbar{
+    height:60px;background:#fff;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:16px;padding:0 22px;position:sticky;top:0;z-index:20;
+  }
+  .topbar .logo{font-size:17px;color:var(--ink)}
+  .topbar .spacer{flex:1}
+  .user-chip{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+  .avatar{width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;
+    display:grid;place-items:center;font-weight:800;font-size:14px}
+  .container{max-width:1120px;margin:0 auto;padding:40px 24px 110px}
+  .page-head h1{font-size:28px;margin:0 0 8px;letter-spacing:-.02em}
+  .page-head p{color:var(--muted);margin:0;font-size:14.5px;line-height:1.6}
+  .crumbs{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center;margin-bottom:18px}
+  .crumbs b{color:var(--ink)}
+
+  .ws-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}
+  .ws-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+  .ws-card:hover{border-color:#c7d2fe}
+  .ws-icon{width:48px;height:48px;border-radius:13px;background:var(--primary-soft);color:var(--primary);
+    display:grid;place-items:center;font-size:22px;margin-bottom:16px}
+  .ws-icon.teal{background:var(--teal-soft);color:var(--teal)}
+  .ws-icon.amber{background:#fef3c7;color:#d97706}
+  .ws-card h3{margin:0 0 7px;font-size:17px}
+  .ws-card p{margin:0 0 16px;color:var(--muted);font-size:13.5px;line-height:1.6;min-height:42px}
+  .ws-meta{display:flex;justify-content:space-between;color:#98a2b3;font-size:12.5px;margin-bottom:18px}
+  .ws-card .btn{width:100%}
+  .ws-create{border:1.5px dashed #c3cad9;background:rgba(255,255,255,.55);border-radius:var(--radius);
+    display:grid;place-items:center;text-align:center;padding:22px;color:var(--muted)}
+  .ws-create .plus{width:48px;height:48px;border-radius:50%;background:#fff;border:1px solid var(--line);
+    display:grid;place-items:center;font-size:24px;color:var(--primary);margin:0 auto 12px}
+  .ws-create h3{margin:0 0 6px;color:var(--ink);font-size:16px}
+  .ws-create p{margin:0;font-size:13px;line-height:1.6}
+
+  .doc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}
+  .doc-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+  .doc-card:hover{border-color:#c7d2fe}
+  .doc-thumb{height:150px;background:#f8f9ff;border-bottom:1px solid var(--line);display:grid;place-items:center}
+  .doc-body{padding:18px 20px 20px}
+  .doc-body h3{margin:0 0 6px;font-size:16px}
+  .doc-body p{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.6;min-height:40px}
+  .tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+  .tag{font-size:11.5px;font-weight:700;background:#f1f3f9;color:#475467;border-radius:999px;padding:4px 9px}
+  .tag.teal{background:var(--teal-soft);color:#0f766e}
+  .tag.indigo{background:var(--primary-soft);color:var(--primary-dark)}
+  .doc-foot{display:flex;align-items:center;justify-content:space-between;color:#98a2b3;font-size:12.5px}
+
+  /* ---------- 에디터 ---------- */
+  .editor-screen{height:100dvh;display:flex;flex-direction:column;padding-bottom:52px}
+  .editor-top{height:56px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;flex:none}
+  .editor-top .btn{white-space:nowrap;flex:none}
+  .editor-top .doc-title{max-width:280px;text-overflow:ellipsis}
+  .doc-title{font-weight:800;font-size:15px;border:0;outline:none;background:transparent;padding:7px 9px;border-radius:8px;min-width:0}
+  .doc-title:hover{background:#f6f7fb}
+  .saved{font-size:12px;color:var(--teal);font-weight:700;display:flex;gap:6px;align-items:center;white-space:nowrap}
+  .saved::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--teal)}
+  .ws-select{border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:13px;color:var(--muted);background:#fbfcfe;white-space:nowrap}
+  .export-wrap{position:relative}
+  .export-menu{position:absolute;right:0;top:calc(100% + 8px);background:#fff;border:1px solid var(--line);
+    border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.14);padding:8px;width:210px;z-index:50}
+  .export-menu button{display:flex;width:100%;justify-content:space-between;border:0;background:transparent;
+    padding:10px 12px;border-radius:8px;font-size:13.5px;text-align:left}
+  .export-menu button:hover{background:#f6f7fb}
+  .export-menu small{color:#98a2b3}
+  .editor-main{flex:1;display:grid;grid-template-columns:62px 1fr 302px;min-height:0}
+  .rail{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px}
+  .rail button{width:42px;height:42px;border:0;border-radius:11px;background:transparent;color:#475467;
+    display:grid;place-items:center;font-size:17px}
+  .rail button:hover{background:#f1f3f9}
+  .rail button.on{background:var(--primary-soft);color:var(--primary)}
+  .rail .sep{width:26px;height:1px;background:var(--line);margin:7px 0}
+  .canvas-wrap{position:relative;overflow:hidden;
+    background-color:#fff;
+    background-image:radial-gradient(#d9deeb 1.2px,transparent 1.2px);
+    background-size:24px 24px;}
+  .canvas-svg{position:absolute;inset:0;width:100%;height:100%}
+  .zoom{position:absolute;left:16px;bottom:16px;background:#fff;border:1px solid var(--line);border-radius:10px;
+    display:flex;align-items:center;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.08)}
+  .zoom button{border:0;background:#fff;width:36px;height:36px;font-size:16px;color:#475467}
+  .zoom span{font-size:12.5px;font-weight:700;color:var(--muted);min-width:48px;text-align:center}
+  .canvas-hint{position:absolute;right:16px;bottom:18px;font-size:12px;color:#98a2b3;background:rgba(255,255,255,.85);padding:6px 10px;border-radius:999px}
+  .inspector{background:#fff;border-left:1px solid var(--line);overflow-y:auto;padding:0 0 90px}
+  .insp-tabs{display:flex;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
+  .insp-tabs button{flex:1;border:0;background:transparent;padding:14px;font-weight:700;font-size:13.5px;color:var(--muted);border-bottom:2px solid transparent}
+  .insp-tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+  .insp-body{padding:18px}
+  .insp-body h4{margin:22px 0 10px;font-size:13px;color:var(--ink)}
+  .insp-body h4:first-child{margin-top:0}
+  .insp-body .desc{font-size:12.5px;color:var(--muted);line-height:1.6;margin:0 0 12px}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);background:#f1f3f9;border-radius:10px;padding:3px;gap:2px}
+  .seg button{border:0;background:transparent;border-radius:8px;padding:8px 2px;font-size:12.5px;font-weight:700;color:var(--muted)}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 5px rgba(0,0,0,.1)}
+  .layer-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .layer-grid .btn{border-color:var(--line)}
+  .group-box{background:#f8f9ff;border:1px solid #dbe2ff;border-radius:12px;padding:13px 14px;font-size:13px}
+  .group-box b{display:block;margin-bottom:5px}
+  .group-box span{color:var(--muted);font-size:12.5px}
+  .anim-item{border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:10px;display:flex;gap:12px;align-items:center}
+  .anim-item .play{width:36px;height:36px;flex:none;border-radius:50%;border:0;background:var(--teal-soft);color:#0f766e;font-size:14px}
+  .anim-item b{display:block;font-size:13.5px;margin-bottom:3px}
+  .anim-item span{font-size:12px;color:var(--muted)}
+  .anim-item.combo{background:#fffbeb;border-color:#fde68a}
+  .anim-item.combo .play{background:#fef3c7;color:#92400e}
+  .statusbar{height:34px;background:#fff;border-top:1px solid var(--line);display:flex;align-items:center;
+    gap:18px;padding:0 16px;font-size:12px;color:var(--muted);flex:none;overflow:hidden;white-space:nowrap}
+  .statusbar b{color:var(--ink)}
+
+  /* 프리뷰 모드 */
+  .editor-screen.preview .rail,
+  .editor-screen.preview .inspector,
+  .editor-screen.preview .statusbar,
+  .editor-screen.preview .zoom{display:none}
+  .editor-screen.preview .editor-main{grid-template-columns:1fr}
+  .editor-screen.preview .canvas-wrap{background-color:#f8f9ff}
+  .preview-banner{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:5;
+    background:rgba(22,32,51,.92);color:#fff;border-radius:999px;padding:9px 18px;font-size:13px;font-weight:600;
+    display:none;align-items:center;gap:10px}
+  .editor-screen.preview .preview-banner{display:flex}
+  .preview-banner .dot{width:8px;height:8px;border-radius:50%;background:#f43f5e}
+
+  @media (max-width:1100px){
+    .ws-grid,.doc-grid{grid-template-columns:1fr 1fr}
+    .editor-main{grid-template-columns:62px 1fr 260px}
+  }
+  @media (max-width:680px){
+    .page-nav{max-width:94vw;overflow-x:auto}
+    .page-nav .label{display:none}
+    .page-nav button{padding:7px 10px;font-size:12px}
+  }
+  @media (max-width:980px){
+    .editor-top .ws-select{display:none}
+  }
+  @media (max-width:820px){
+    .auth{grid-template-columns:1fr}
+    .auth-brand{padding:32px 26px}
+    .auth-brand h1{font-size:28px;margin-top:36px}
+    .auth-feats,.auth-visual{display:none}
+    .ws-grid,.doc-grid{grid-template-columns:1fr}
+    .editor-main{grid-template-columns:54px 1fr}
+    .inspector{display:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- 페이지 이동 네비게이션 (목업 전용) -->
+<nav class="page-nav" aria-label="목업 페이지 이동">
+  <span class="label">페이지 이동</span>
+  <button type="button" data-go="auth" class="on">로그인</button>
+  <button type="button" data-go="workspaces">워크스페이스</button>
+  <button type="button" data-go="documents">문서 목록</button>
+  <button type="button" data-go="editor">에디터</button>
+  <button type="button" data-go="preview">프리뷰</button>
+</nav>
+
+<!-- ============================================================
+     1. 로그인 / 회원가입
+============================================================ -->
+<section class="screen active" id="screen-auth">
+  <div class="auth">
+    <div class="auth-brand">
+      <div class="logo"><span class="logo-mark">S</span> Sanda Proto</div>
+      <h1>노드를 연결하고,<br>흐름을 애니메이션으로<br>보여주는<br>프로토타이핑 툴</h1>
+      <p>화면과 객체를 노드로 배치하고 연결한 뒤, 아이콘이 경로를 따라 움직이는 시각화 애니메이션까지 한 문서에서 만들고 실행할 수 있습니다.</p>
+      <div class="auth-feats">
+        <ul>
+          <li><span>⬡</span> N:M 노드 연결과 그룹화</li>
+          <li><span>▶</span> 연결선과 다른 커스텀 애니메이션 경로</li>
+          <li><span>▣</span> 이미지·SVG 붙여넣기와 PNG/SVG/PDF 내보내기</li>
+        </ul>
+      </div>
+      <div class="auth-visual">
+        <!-- 브랜드 목업 다이어그램 -->
+        <svg viewBox="0 0 460 110" width="100%" aria-hidden="true">
+          <defs>
+            <marker id="bh" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#a5b4fc"/></marker>
+          </defs>
+          <rect x="6" y="34" width="96" height="42" rx="10" fill="rgba(255,255,255,.16)" stroke="#a5b4fc"/>
+          <text x="54" y="60" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">시작</text>
+          <rect x="172" y="18" width="120" height="42" rx="10" fill="rgba(255,255,255,.16)" stroke="#a5b4fc"/>
+          <text x="232" y="44" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">로그인 화면</text>
+          <rect x="172" y="72" width="120" height="42" rx="10" fill="rgba(255,255,255,.16)" stroke="#a5b4fc"/>
+          <text x="232" y="98" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">회원가입</text>
+          <rect x="352" y="34" width="102" height="42" rx="10" fill="#fff"/>
+          <text x="403" y="60" text-anchor="middle" fill="#3730a3" font-size="14" font-weight="800">성공 페이지</text>
+          <path d="M102,55 L172,39" stroke="#a5b4fc" stroke-width="2" marker-end="url(#bh)"/>
+          <path d="M102,55 L172,93" stroke="#a5b4fc" stroke-width="2" marker-end="url(#bh)"/>
+          <path d="M292,93 C330,93 330,55 352,55" stroke="#5eead4" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#bh)"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="auth-side">
+      <div class="auth-card">
+        <div class="auth-tabs">
+          <button type="button" id="tab-login" class="on">로그인</button>
+          <button type="button" id="tab-signup">회원가입</button>
+        </div>
+
+        <form id="form-login">
+          <h2>다시 오신 것을 환영합니다</h2>
+          <p class="sub">계정으로 로그인하면 내 워크스페이스와 문서에 접근할 수 있습니다.</p>
+          <div class="field"><label for="email">이메일</label><input id="email" type="email" value="user@example.com"></div>
+          <div class="field"><label for="pw">비밀번호</label><input id="pw" type="password" value="password123"></div>
+          <div class="auth-row"><label><input type="checkbox" checked> 로그인 상태 유지</label><button type="button" class="btn text sm">비밀번호 찾기</button></div>
+          <button type="button" class="btn primary" data-go="workspaces">로그인하고 워크스페이스 열기</button>
+        </form>
+
+        <form id="form-signup" class="hidden">
+          <h2>새 계정 만들기</h2>
+          <p class="sub">가입하면 첫 워크스페이스를 바로 만들어 드립니다.</p>
+          <div class="field"><label for="name">이름</label><input id="name" type="text" placeholder="홍길동"></div>
+          <div class="field"><label for="email2">이메일</label><input id="email2" type="email" placeholder="user@example.com"></div>
+          <div class="field"><label for="pw2">비밀번호</label><input id="pw2" type="password" placeholder="8자 이상 입력"></div>
+          <div class="auth-row"><label><input type="checkbox"> 이용약관에 동의합니다</label></div>
+          <button type="button" class="btn primary" data-go="workspaces">가입하고 시작하기</button>
+        </form>
+
+        <div class="divider">SNS 로그인</div>
+        <div class="sns-row">
+          <button type="button" class="sns-btn" disabled>Google<span class="soon">OAuth 예정</span></button>
+          <button type="button" class="sns-btn" disabled>Kakao<span class="soon">OAuth 예정</span></button>
+          <button type="button" class="sns-btn" disabled>Naver<span class="soon">OAuth 예정</span></button>
+        </div>
+        <div class="auth-note">목업 안내: 현재 단계는 자체 계정 + SQLite 개발 환경을 전제로 디자인한 화면입니다. SNS 로그인은 추후 OAuth 2.0으로 연동됩니다.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     2. 워크스페이스 목록
+============================================================ -->
+<section class="screen" id="screen-workspaces">
+  <header class="topbar">
+    <div class="logo"><span class="logo-mark">S</span> Sanda Proto</div>
+    <div class="spacer"></div>
+    <div class="user-chip"><span>user@example.com</span><span class="avatar">U</span></div>
+    <button type="button" class="btn ghost sm" data-go="auth">로그아웃</button>
+  </header>
+  <main class="container">
+    <div class="page-head">
+      <h1>내 워크스페이스</h1>
+      <p>작업공간은 워크스페이스 단위로 나뉩니다. 진입할 워크스페이스를 선택하면 그 안의 문서 목록이 열립니다.</p>
+    </div>
+    <div class="ws-grid">
+      <article class="ws-card">
+        <div class="ws-icon">▣</div>
+        <h3>프로토타입 실험실</h3>
+        <p>로그인 흐름, 주문 과정 등 제품 프로토타입을 실험하는 기본 작업공간입니다.</p>
+        <div class="ws-meta"><span>문서 4개</span><span>수정: 어제</span></div>
+        <button type="button" class="btn primary" data-go="documents">워크스페이스 진입</button>
+      </article>
+      <article class="ws-card">
+        <div class="ws-icon teal">⬡</div>
+        <h3>제품 기획</h3>
+        <p>기획 단계의 서비스 구조도와 화면 흐름을 모아두는 워크스페이스입니다.</p>
+        <div class="ws-meta"><span>문서 7개</span><span>수정: 3일 전</span></div>
+        <button type="button" class="btn ghost" data-go="documents">워크스페이스 진입</button>
+      </article>
+      <article class="ws-card">
+        <div class="ws-icon amber">★</div>
+        <h3>개인 작업</h3>
+        <p>개인 아이디어와 학습용 다이어그램을 정리하는 공간입니다.</p>
+        <div class="ws-meta"><span>문서 2개</span><span>수정: 지난달</span></div>
+        <button type="button" class="btn ghost" data-go="documents">워크스페이스 진입</button>
+      </article>
+      <div class="ws-create">
+        <div>
+          <div class="plus">+</div>
+          <h3>새 워크스페이스 만들기</h3>
+          <p>이름을 입력해 새 작업공간을 만들고<br>문서를 분리해 관리할 수 있습니다.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============================================================
+     3. 문서 목록
+============================================================ -->
+<section class="screen" id="screen-documents">
+  <header class="topbar">
+    <button type="button" class="btn ghost sm" data-go="workspaces">← 워크스페이스 목록</button>
+    <div class="logo"><span class="logo-mark">S</span> Sanda Proto</div>
+    <div class="spacer"></div>
+    <span class="ws-select">프로토타입 실험실 ▾</span>
+    <div class="user-chip"><span class="avatar">U</span></div>
+  </header>
+  <main class="container">
+    <div class="crumbs"><span>워크스페이스</span><span>›</span><b>프로토타입 실험실</b></div>
+    <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap">
+      <div>
+        <h1>문서 목록</h1>
+        <p>문서를 선택하면 에디터가 열립니다. 각 문서에는 노드·연결선·그룹·애니메이션 설정이 함께 저장됩니다.</p>
+      </div>
+      <button type="button" class="btn primary" data-go="editor">+ 새 문서 만들기</button>
+    </div>
+
+    <div class="doc-grid">
+      <article class="doc-card">
+        <div class="doc-thumb">
+          <svg viewBox="0 0 280 110" width="240" aria-hidden="true">
+            <rect x="8" y="38" width="56" height="30" rx="7" fill="#eef2ff" stroke="#4f46e5"/><text x="36" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#3730a3">시작</text>
+            <rect x="102" y="14" width="78" height="30" rx="7" fill="#fff" stroke="#4f46e5"/><text x="141" y="33" text-anchor="middle" font-size="11" fill="#162033">로그인</text>
+            <rect x="102" y="66" width="78" height="30" rx="7" fill="#fff" stroke="#4f46e5"/><text x="141" y="85" text-anchor="middle" font-size="11" fill="#162033">회원가입</text>
+            <rect x="214" y="38" width="58" height="30" rx="7" fill="#4f46e5"/><text x="243" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">성공</text>
+            <path d="M64,50 L102,32 M64,56 L102,78 M180,29 L214,48 M180,84 C200,84 200,62 214,59" stroke="#94a3b8" fill="none"/>
+          </svg>
+        </div>
+        <div class="doc-body">
+          <h3>로그인 · 주문 흐름 프로토타입</h3>
+          <p>로그인부터 주문 완료까지의 화면 흐름과 커스텀 애니메이션 경로를 담은 대표 문서입니다.</p>
+          <div class="tags"><span class="tag indigo">노드 6</span><span class="tag">그룹 1</span><span class="tag teal">애니메이션 3</span></div>
+          <div class="doc-foot"><span>수정: 오늘 오후</span><button type="button" class="btn primary sm" data-go="editor">에디터 열기</button></div>
+        </div>
+      </article>
+
+      <article class="doc-card">
+        <div class="doc-thumb">
+          <svg viewBox="0 0 280 110" width="240" aria-hidden="true">
+            <rect x="20" y="38" width="64" height="30" rx="7" fill="#fff" stroke="#0d9488"/><text x="52" y="57" text-anchor="middle" font-size="11" fill="#162033">온보딩</text>
+            <rect x="120" y="18" width="64" height="30" rx="7" fill="#ccfbf1" stroke="#0d9488"/><text x="152" y="37" text-anchor="middle" font-size="11" fill="#134e4a">튜토리얼</text>
+            <rect x="120" y="66" width="64" height="30" rx="7" fill="#fff" stroke="#0d9488"/><text x="152" y="85" text-anchor="middle" font-size="11" fill="#162033">권한 안내</text>
+            <rect x="214" y="38" width="56" height="30" rx="7" fill="#0d9488"/><text x="242" y="57" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">홈</text>
+            <path d="M84,50 C100,40 104,34 120,32 M84,56 C100,68 104,76 120,79 M184,36 L214,48 M184,80 C200,74 202,62 214,58" stroke="#94a3b8" fill="none"/>
+          </svg>
+        </div>
+        <div class="doc-body">
+          <h3>온보딩 플로우</h3>
+          <p>신규 사용자의 첫 실행 흐름을 단계별 화면으로 연결한 문서입니다.</p>
+          <div class="tags"><span class="tag indigo">노드 4</span><span class="tag teal">애니메이션 1</span></div>
+          <div class="doc-foot"><span>수정: 어제</span><button type="button" class="btn ghost sm" data-go="editor">에디터 열기</button></div>
+        </div>
+      </article>
+
+      <article class="doc-card">
+        <div class="doc-thumb">
+          <svg viewBox="0 0 280 110" width="240" aria-hidden="true">
+            <rect x="24" y="38" width="70" height="30" rx="7" fill="#fff" stroke="#d97706"/><text x="59" y="57" text-anchor="middle" font-size="11" fill="#162033">장바구니</text>
+            <rect x="128" y="38" width="70" height="30" rx="7" fill="#fef3c7" stroke="#d97706"/><text x="163" y="57" text-anchor="middle" font-size="11" fill="#78350f">결제 (외부)</text>
+            <rect x="222" y="38" width="52" height="30" rx="7" fill="#fff" stroke="#d97706"/><text x="248" y="57" text-anchor="middle" font-size="11" fill="#162033">완료</text>
+            <path d="M94,53 L128,53 M198,53 L222,53" stroke="#94a3b8"/>
+          </svg>
+        </div>
+        <div class="doc-body">
+          <h3>주문 프로세스 검토</h3>
+          <p>외부 결제 페이지로 이동하는 URL 노드를 포함한 주문 흐름 검토 문서입니다.</p>
+          <div class="tags"><span class="tag indigo">URL 노드 포함</span><span class="tag">노드 3</span></div>
+          <div class="doc-foot"><span>수정: 3일 전</span><button type="button" class="btn ghost sm" data-go="editor">에디터 열기</button></div>
+        </div>
+      </article>
+    </div>
+  </main>
+</section>
+
+<!-- ============================================================
+     4. 에디터 / 프리뷰
+============================================================ -->
+<section class="screen" id="screen-editor">
+  <div class="editor-screen" id="editorRoot">
+    <header class="editor-top">
+      <button type="button" class="btn ghost sm" data-go="documents">← 문서 목록</button>
+      <input class="doc-title" value="로그인 · 주문 흐름 프로토타입" aria-label="문서 제목">
+      <span class="saved">저장됨</span>
+      <span class="ws-select">프로토타입 실험실 ▾</span>
+      <div class="spacer" style="flex:1"></div>
+      <button type="button" class="btn ghost sm" id="btnEditMode" data-go="editor">✎ 편집</button>
+      <button type="button" class="btn primary sm" data-go="preview">▶ 프리뷰</button>
+      <div class="export-wrap">
+        <button type="button" class="btn ghost sm" id="btnExport">내보내기 ▾</button>
+        <div class="export-menu hidden" id="exportMenu">
+          <button type="button">PNG 이미지로 내보내기 <small>.png</small></button>
+          <button type="button">SVG 벡터로 내보내기 <small>.svg</small></button>
+          <button type="button">PDF 문서로 내보내기 <small>.pdf</small></button>
+          <button type="button">JSON 원본 백업 <small>.json</small></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="editor-main">
+      <!-- 좌측 도구 -->
+      <aside class="rail" aria-label="편집 도구">
+        <button type="button" class="on" title="선택">➤</button>
+        <button type="button" title="노드 추가">⊞</button>
+        <button type="button" title="텍스트">T</button>
+        <button type="button" title="이미지 / SVG 붙여넣기">▣</button>
+        <button type="button" title="아이콘">&lt;/&gt;</button>
+        <div class="sep"></div>
+        <button type="button" title="노드 연결">⬡</button>
+        <button type="button" title="그룹화">▦</button>
+        <div class="sep"></div>
+        <button type="button" title="애니메이션">▶</button>
+      </aside>
+
+      <!-- 캔버스 -->
+      <main class="canvas-wrap">
+        <div class="preview-banner"><span class="dot"></span> 프리뷰 모드 — 편집 도구는 숨겨지고 애니메이션만 재생됩니다 (목업)</div>
+
+        <svg class="canvas-svg" viewBox="0 0 980 600" preserveAspectRatio="xMidYMid meet" aria-label="다이어그램 목업 캔버스">
+          <defs>
+            <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="3.2" orient="auto"><path d="M0,0 L9,3.2 L0,6.4 Z" fill="#64748b"/></marker>
+            <marker id="arrowTeal" markerWidth="9" markerHeight="9" refX="8" refY="3.2" orient="auto"><path d="M0,0 L9,3.2 L0,6.4 Z" fill="#0d9488"/></marker>
+          </defs>
+
+          <!-- 그룹 영역 -->
+          <rect x="365" y="118" width="270" height="326" rx="18" fill="rgba(79,70,229,.05)" stroke="#818cf8" stroke-width="1.6" stroke-dasharray="7 5"/>
+          <rect x="381" y="102" width="150" height="28" rx="14" fill="#eef2ff" stroke="#c7d2fe"/>
+          <text x="456" y="121" text-anchor="middle" font-size="13" font-weight="700" fill="#4338ca">그룹 · 인증 관련 화면</text>
+
+          <!-- 연결선 -->
+          <path d="M178,272 C205,272 205,205 232,205" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+          <path d="M405,205 L470,205" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+          <path d="M405,205 C410,205 405,338 405,338" fill="none" stroke="#64748b" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <path d="M578,205 C622,205 622,205 662,205" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+          <path d="M578,338 C650,338 650,250 690,232" fill="none" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+          <path d="M725,268 C725,320 725,330 725,372" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+          <text x="380" y="301" font-size="12" fill="#64748b">양방향</text>
+
+          <!-- 커스텀 애니메이션 경로 -->
+          <path id="animPath" d="M120,300 C170,300 190,205 230,205 L405,205 C405,338 405,338 405,338 L578,338 C640,338 640,232 690,232" fill="none" stroke="#0d9488" stroke-width="2.4" stroke-dasharray="8 6" opacity=".65"/>
+          <text x="562" y="364" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f766e">커스텀 경로 A → B → D → E</text>
+
+          <!-- 노드: 시작 -->
+          <rect x="58" y="262" width="120" height="62" rx="31" fill="#162033"/>
+          <text x="118" y="299" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">시작</text>
+
+          <!-- 노드: 로그인 화면 (URL + 이미지) -->
+          <rect x="232" y="164" width="173" height="82" rx="13" fill="#fff" stroke="#4f46e5" stroke-width="2.2"/>
+          <rect x="248" y="182" width="30" height="30" rx="8" fill="#eef2ff"/>
+          <path d="M254,206 L264,194 L271,202 L276,197 L283,206 Z" fill="#818cf8"/>
+          <text x="288" y="196" font-size="15" font-weight="800" fill="#162033">로그인 화면</text>
+          <text x="288" y="217" font-size="12" fill="#667085">이미지 · 텍스트 노드</text>
+          <rect x="248" y="222" width="141" height="17" rx="8.5" fill="#f1f3f9"/>
+          <text x="256" y="234" font-size="11" fill="#475467">&#128279; example.com/login</text>
+
+          <!-- 노드: 인증 처리 (그룹) -->
+          <rect x="470" y="164" width="108" height="82" rx="13" fill="#fff" stroke="#4f46e5" stroke-width="1.8"/>
+          <circle cx="492" cy="192" r="10" fill="none" stroke="#4f46e5" stroke-width="2"/>
+          <text x="510" y="197" font-size="14.5" font-weight="800" fill="#162033">인증 처리</text>
+          <text x="486" y="222" font-size="12" fill="#667085">SVG 아이콘 노드</text>
+          <text x="486" y="240" font-size="12" fill="#667085">(&lt;/&gt; 코드 붙여넣기)</text>
+
+          <!-- 노드: 회원가입 화면 (그룹) -->
+          <rect x="350" y="318" width="110" height="62" rx="13" fill="#fff" stroke="#4f46e5" stroke-width="1.8"/>
+          <text x="405" y="346" text-anchor="middle" font-size="14.5" font-weight="800" fill="#162033">회원가입</text>
+          <text x="405" y="366" text-anchor="middle" font-size="12" fill="#667085">텍스트 노드</text>
+
+          <!-- 노드: 성공 페이지 -->
+          <rect x="662" y="172" width="128" height="72" rx="13" fill="#4f46e5"/>
+          <text x="726" y="204" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">성공 페이지</text>
+          <text x="726" y="226" text-anchor="middle" font-size="12" fill="#c7d2fe">주요 도착 화면</text>
+
+          <!-- 노드: 외부 결제 (URL) -->
+          <rect x="662" y="374" width="128" height="72" rx="13" fill="#fff" stroke="#0d9488" stroke-width="2"/>
+          <text x="726" y="405" text-anchor="middle" font-size="14.5" font-weight="800" fill="#134e4a">외부 결제</text>
+          <rect x="678" y="416" width="96" height="17" rx="8.5" fill="#ccfbf1"/>
+          <text x="726" y="428" text-anchor="middle" font-size="11" fill="#0f766e">pay.example.com ↗</text>
+
+          <!-- 애니메이션 이동체 -->
+          <g>
+            <circle r="13" fill="#0d9488" stroke="#fff" stroke-width="3"/>
+            <text dy="4.5" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">▶</text>
+            <animateMotion dur="7s" repeatCount="indefinite" rotate="0">
+              <mpath href="#animPath"/>
+            </animateMotion>
+          </g>
+        </svg>
+
+        <div class="zoom"><button type="button">−</button><span>100%</span><button type="button">+</button></div>
+        <div class="canvas-hint">이 캔버스는 디자인 목업입니다 · 노드 이동/편집 기능은 구현하지 않음</div>
+      </main>
+
+      <!-- 우측 속성 패널 -->
+      <aside class="inspector">
+        <div class="insp-tabs">
+          <button type="button" class="on" id="inspTabProps">속성</button>
+          <button type="button" id="inspTabAnim">애니메이션</button>
+        </div>
+
+        <div class="insp-body" id="panelProps">
+          <h4>선택된 노드</h4>
+          <p class="desc">로그인 화면 노드가 선택된 상태를 보여주는 목업입니다.</p>
+          <div class="field"><label>노드 이름</label><input value="로그인 화면"></div>
+
+          <h4>노드 콘텐츠</h4>
+          <div class="seg">
+            <button type="button">텍스트</button>
+            <button type="button" class="on">이미지</button>
+            <button type="button">SVG</button>
+            <button type="button">아이콘</button>
+          </div>
+          <p class="desc" style="margin-top:10px">이미지·SVG는 붙여넣기(`Ctrl+V`), 드래그앤드롭, 업로드로 넣을 수 있습니다.</p>
+          <div class="field"><label>텍스트</label><textarea rows="2">로그인 화면입니다. 아이디와 비밀번호를 입력합니다.</textarea></div>
+
+          <h4>외부 URL 연결</h4>
+          <div class="field"><input value="https://example.com/login"></div>
+          <div class="auth-row" style="margin-top:0"><label><input type="checkbox" checked> 새 탭에서 열기</label></div>
+
+          <h4>노드 앞/뒤 이동</h4>
+          <div class="layer-grid">
+            <button type="button" class="btn sm">맨 뒤로 보내기</button>
+            <button type="button" class="btn sm">한 단계 뒤로</button>
+            <button type="button" class="btn sm">한 단계 앞으로</button>
+            <button type="button" class="btn sm">맨 앞으로</button>
+          </div>
+
+          <h4>그룹</h4>
+          <div class="group-box">
+            <b>인증 관련 화면</b>
+            <span>소속 노드: 인증 처리, 회원가입 화면 (단일 레벨 그룹)</span>
+          </div>
+          <button type="button" class="btn ghost sm" style="width:100%;margin-top:10px">그룹 해제</button>
+
+          <h4>연결선 화살표</h4>
+          <div class="seg" style="grid-template-columns:repeat(3,1fr)">
+            <button type="button">없음</button>
+            <button type="button" class="on">단방향 →</button>
+            <button type="button">양방향 ↔</button>
+          </div>
+        </div>
+
+        <div class="insp-body hidden" id="panelAnim">
+          <h4>문서에 저장된 애니메이션</h4>
+          <p class="desc">애니메이션 경로와 설정은 문서에 저장되며, 개별·조합 단위로 재생할 수 있습니다.</p>
+
+          <div class="anim-item">
+            <button type="button" class="play" title="개별 재생 (목업)">▶</button>
+            <div><b>로그인까지 이동</b><span>개별 · A → B · 2초</span></div>
+          </div>
+          <div class="anim-item">
+            <button type="button" class="play" title="개별 재생 (목업)">▶</button>
+            <div><b>인증 후 성공으로</b><span>개별 · B → C → E · 연결선 경로</span></div>
+          </div>
+          <div class="anim-item">
+            <button type="button" class="play" title="개별 재생 (목업)">▶</button>
+            <div><b>회원가입 경유 성공</b><span>개별 · A → B → D → E · 커스텀 경로</span></div>
+          </div>
+
+          <h4>애니메이션 조합</h4>
+          <div class="anim-item combo">
+            <button type="button" class="play" title="조합 재생 (목업)">▶</button>
+            <div><b>로그인 성공까지 (순차)</b><span>조합 · 애니메이션 2개 순차 재생</span></div>
+          </div>
+          <div class="anim-item combo">
+            <button type="button" class="play" title="조합 재생 (목업)">▶</button>
+            <div><b>전체 흐름 데모 (순차)</b><span>조합 · 애니메이션 3개 전체 재생</span></div>
+          </div>
+
+          <button type="button" class="btn primary sm" style="width:100%">+ 새 애니메이션 만들기</button>
+          <p class="desc" style="margin-top:12px">재생 버튼은 목업이므로 실제 애니메이션 시작 조건은 구현하지 않았습니다.</p>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span>캔버스 <b>980 × 600</b></span>
+      <span>노드 <b>6</b></span>
+      <span>연결선 <b>6</b></span>
+      <span>그룹 <b>1</b></span>
+      <span>애니메이션 <b>3</b> · 조합 <b>2</b></span>
+      <span>워크스페이스 <b>프로토타입 실험실</b></span>
+    </footer>
+  </div>
+</section>
+
+<script>
+  // 목업 전용: 화면(페이지) 전환만 담당합니다. 세부 기능은 구현하지 않았습니다.
+  var navButtons = document.querySelectorAll('.page-nav button');
+  var editorRoot = document.getElementById('editorRoot');
+
+  function showScreen(name){
+    document.querySelectorAll('.screen').forEach(function(s){ s.classList.remove('active'); });
+    var target = document.getElementById('screen-' + name);
+    if (target) target.classList.add('active');
+
+    navButtons.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-go') === name); });
+    window.scrollTo(0, 0);
+  }
+
+  function go(name, mode){
+    if (name === 'editor'){
+      editorRoot.classList.toggle('preview', mode === 'preview');
+      showScreen('editor');
+      document.getElementById('btnEditMode').classList.toggle('hidden', mode !== 'preview');
+    } else if (name === 'preview'){
+      editorRoot.classList.add('preview');
+      document.getElementById('btnEditMode').classList.remove('hidden');
+      showScreen('editor');
+    } else {
+      showScreen(name);
+    }
+  }
+
+  document.querySelectorAll('[data-go]').forEach(function(el){
+    if (el.classList.contains('page-nav')) return;
+    el.addEventListener('click', function(){
+      go(el.getAttribute('data-go'), el.getAttribute('data-go') === 'preview' ? 'preview' : 'edit');
+    });
+  });
+  navButtons.forEach(function(b){
+    b.addEventListener('click', function(){ go(b.getAttribute('data-go')); });
+  });
+
+  // 로그인 / 회원가입 탭 전환 (목업)
+  var tabLogin = document.getElementById('tab-login');
+  var tabSignup = document.getElementById('tab-signup');
+  tabLogin.addEventListener('click', function(){
+    tabLogin.classList.add('on'); tabSignup.classList.remove('on');
+    document.getElementById('form-login').classList.remove('hidden');
+    document.getElementById('form-signup').classList.add('hidden');
+  });
+  tabSignup.addEventListener('click', function(){
+    tabSignup.classList.add('on'); tabLogin.classList.remove('on');
+    document.getElementById('form-signup').classList.remove('hidden');
+    document.getElementById('form-login').classList.add('hidden');
+  });
+
+  // 내보내기 메뉴 토글 (목업)
+  var btnExport = document.getElementById('btnExport');
+  var exportMenu = document.getElementById('exportMenu');
+  btnExport.addEventListener('click', function(){ exportMenu.classList.toggle('hidden'); });
+  exportMenu.querySelectorAll('button').forEach(function(b){
+    b.addEventListener('click', function(){ exportMenu.classList.add('hidden'); });
+  });
+
+  // 속성 / 애니메이션 탭 전환 (목업)
+  var tabProps = document.getElementById('inspTabProps');
+  var tabAnim = document.getElementById('inspTabAnim');
+  tabProps.addEventListener('click', function(){
+    tabProps.classList.add('on'); tabAnim.classList.remove('on');
+    document.getElementById('panelProps').classList.remove('hidden');
+    document.getElementById('panelAnim').classList.add('hidden');
+  });
+  tabAnim.addEventListener('click', function(){
+    tabAnim.classList.add('on'); tabProps.classList.remove('on');
+    document.getElementById('panelAnim').classList.remove('hidden');
+    document.getElementById('panelProps').classList.add('hidden');
+  });
+
+  // 폼 제출 방지 (목업)
+  document.querySelectorAll('form').forEach(function(f){
+    f.addEventListener('submit', function(e){ e.preventDefault(); });
+  });
+</script>
+</body>
+</html>
