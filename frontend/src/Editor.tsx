@@ -1514,11 +1514,16 @@ export default function Editor({
       if (loopMode === 'repeat') {
         animateToStep(stepIdx >= last ? 0 : stepIdx + 1);
       } else {
-        // 단계 반복: 방금 재생한 구간을 되돌아갔다가 다시 재생한 뒤 다음 단계로
+        // 단계 반복: 방금 재생한 구간을 그 자리에서 다시 재생 (왔다갔다 아님)
         const phase = stepPhaseRef.current;
         if (phase === 'repeatBack' && stepIdx > 0) {
           stepPhaseRef.current = 'repeatFwd';
-          animateToStep(stepIdx - 1);
+          const backTarget = previewSteps[stepIdx - 1];
+          animTokenRef.current += 1;
+          stepIdxRef.current = stepIdx - 1;
+          setStepIdx(stepIdx - 1);
+          iconPosRef.current = backTarget.point;
+          setIconPos(backTarget.point);
         } else if (phase === 'repeatFwd') {
           stepPhaseRef.current = 'forward';
           animateToStep(stepIdx + 1);
