@@ -154,47 +154,108 @@ function polylineLength(points: Pt[]): number {
 interface RouteInfo {
   points: Pt[];
   centers: Pt[];
+  stepIndices: number[];
   valid: boolean;
   labelMid: Pt | null;
 }
+
+function bezierSamples(sx: number, sy: number, tx: number, ty: number, dx: number): Pt[] {
+  const c1 = { x: sx + dx, y: sy };
+  const c2 = { x: tx - dx, y: ty };
+  const pts: Pt[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const t0 = i / 24;
+    const u = 1 - t0;
+    pts.push({
+      x: u * u * u * sx + 3 * u * u * t0 * c1.x + 3 * u * t0 * t0 * c2.x + t0 * t0 * t0 * tx,
+      y: u * u * u * sy + 3 * u * u * t0 * c1.y + 3 * u * t0 * t0 * c2.y + t0 * t0 * t0 * ty,
+    });
+  }
+  return pts;
+}
+
+/** 기존 연결선을 따라 fromId 노드 중심에서 toId 노드 중심으로 이동하는 경로 샘플 */
+function edgeSegmentPoints(
+  edge: DiagramEdge,
+  map: Map<string, DiagramNode>,
+  fromId: string,
+  toId: string,
+): Pt[] | null {
+  const s = map.get(edge.source);
+  const t = map.get(edge.target);
+  const fromNode = map.get(fromId);
+  const toNode = map.get(toId);
+  if (!s || !t || !fromNode || !toNode) return null;
+  const sc = nodeCenter(s);
+  const tc = nodeCenter(t);
+  const toRight = tc.x >= sc.x;
+  const sx = toRight ? s.x + s.w : s.x;
+  const tx = toRight ? t.x : t.x + t.w;
+  const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
+  const samples = bezierSamples(sx, sc.y, tx, tc.y, dx);
+  const forward = fromId === edge.source && toId === edge.target;
+  const ordered = forward ? samples : [...samples].reverse();
+  return [nodeCenter(fromNode), ...ordered, nodeCenter(toNode)];
+}
+
+function connectingEdgeBetween(data: DiagramData, a: string, b: string): DiagramEdge | undefined {
+  return data.edges.find(
+    (e) => (e.source === a && e.target === b) || (e.source === b && e.target === a),
+  );
+}
+
 function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
   const map = new Map(data.nodes.map((n) => [n.id, n]));
   if (anim.path.kind === 'edge' && anim.path.edgeId) {
     const edge = data.edges.find((e) => e.id === anim.path.edgeId);
     if (!edge || !map.get(edge.source) || !map.get(edge.target)) {
-      return { points: [], centers: [], valid: false, labelMid: null };
+      return { points: [], centers: [], stepIndices: [], valid: false, labelMid: null };
     }
-    const s = map.get(edge.source)!;
-    const t = map.get(edge.target)!;
-    const sc = nodeCenter(s);
-    const tc = nodeCenter(t);
-    const toRight = tc.x >= sc.x;
-    const sx = toRight ? s.x + s.w : s.x;
-    const tx = toRight ? t.x : t.x + t.w;
-    const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
-    const c1 = { x: sx + dx, y: sc.y };
-    const c2 = { x: tx - dx, y: tc.y };
-    const pts: Pt[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const t0 = i / 24;
-      const u = 1 - t0;
-      pts.push({
-        x: u * u * u * sx + 3 * u * u * t0 * c1.x + 3 * u * t0 * t0 * c2.x + t0 * t0 * t0 * tx,
-        y: u * u * u * sc.y + 3 * u * u * t0 * c1.y + 3 * u * t0 * t0 * c2.y + t0 * t0 * t0 * tc.y,
-      });
-    }
-    return { points: pts, centers: [sc, tc], valid: true, labelMid: pts[12] };
+    const seg = edgeSegmentPoints(edge, map, edge.source, edge.target);
+    if (!seg) return { points: [], centers: [], stepIndices: [], valid: false, labelMid: null };
+    const centers = [nodeCenter(map.get(edge.source)!), nodeCenter(map.get(edge.target)!)];
+    return {
+      points: seg,
+      centers,
+      stepIndices: [0, seg.length - 1],
+      valid: true,
+      labelMid: pointAlongPolyline(seg, 0.5),
+    };
   }
-  const centers = anim.path.nodeIds
+  const nodes = anim.path.nodeIds
     .map((id) => map.get(id))
-    .filter((n): n is DiagramNode => Boolean(n))
-    .map(nodeCenter);
+    .filter((n): n is DiagramNode => Boolean(n));
+  const centers = nodes.map(nodeCenter);
   const valid = centers.length >= 2 && centers.length === anim.path.nodeIds.length;
+  if (!valid) {
+    return {
+      points: centers,
+      centers,
+      stepIndices: centers.map((_, i) => i),
+      valid: false,
+      labelMid: null,
+    };
+  }
+  // 노드-연결선-노드-연결선-노드 체인에서는 기존 연결선을 따라가고,
+  // 연결선이 없는 구간만 직선으로 잇는다.
+  const points: Pt[] = [];
+  const stepIndices: number[] = [0];
+  for (let i = 1; i < centers.length; i++) {
+    const aId = anim.path.nodeIds[i - 1];
+    const bId = anim.path.nodeIds[i];
+    const edge = connectingEdgeBetween(data, aId, bId);
+    const seg = edge ? edgeSegmentPoints(edge, map, aId, bId) : null;
+    const useSeg = seg || [centers[i - 1], centers[i]];
+    if (points.length === 0) points.push(useSeg[0]);
+    points.push(...useSeg.slice(1));
+    stepIndices.push(points.length - 1);
+  }
   return {
-    points: centers,
+    points,
     centers,
-    valid,
-    labelMid: centers.length >= 2 ? pointAlongPolyline(centers, 0.5) : null,
+    stepIndices,
+    valid: true,
+    labelMid: pointAlongPolyline(points, 0.5),
   };
 }
 
@@ -229,7 +290,7 @@ export default function Editor({
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<'props' | 'anim'>('props');
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const [zoom, setZoom] = useState(0.72);
   const [connectMode, setConnectMode] = useState(false);
   const [pendingSource, setPendingSource] = useState<string | null>(null);
@@ -388,9 +449,7 @@ export default function Editor({
     setTitle(snap.title);
     latestRef.current = cloneData(snap.data);
     setSelectedNodeIds((prev) => prev.filter((id) => snap.data.nodes.some((n) => n.id === id)));
-    if (selectedEdgeId && !snap.data.edges.some((e) => e.id === selectedEdgeId)) {
-      setSelectedEdgeId(null);
-    }
+    setSelectedEdgeIds((prev) => prev.filter((id) => snap.data.edges.some((e) => e.id === id)));
     lastPushRef.current = { time: 0, key: '' };
     syncHistoryButtons();
   };
@@ -421,7 +480,12 @@ export default function Editor({
     [selectedNodeIds, nodeMap],
   );
   const selectedNode = selectedNodes.length === 1 ? selectedNodes[0] : null;
-  const selectedEdge = data?.edges.find((e) => e.id === selectedEdgeId) || null;
+  const selectedEdge =
+    selectedEdgeIds.length === 1 && selectedNodeIds.length === 0
+      ? data?.edges.find((e) => e.id === selectedEdgeIds[0]) || null
+      : null;
+  const connectingEdgeIdsFor = (ids: string[]): string[] =>
+    (data?.edges || []).filter((e) => ids.includes(e.source) && ids.includes(e.target)).map((e) => e.id);
 
   /* ---------- 노드 생성 / 붙여넣기 ---------- */
 
@@ -469,7 +533,7 @@ export default function Editor({
       d.nodes.push(node);
     });
     setSelectedNodeIds([node.id]);
-    setSelectedEdgeId(null);
+    setSelectedEdgeIds([]);
     return node;
   };
 
@@ -535,7 +599,7 @@ export default function Editor({
             (ed) => (ed.source === source && ed.target === node.id) || (ed.source === node.id && ed.target === source),
           );
           if (existing) {
-            setSelectedEdgeId(existing.id);
+            setSelectedEdgeIds([existing.id]);
             setSelectedNodeIds([]);
             return;
           }
@@ -544,18 +608,23 @@ export default function Editor({
         updateData((d) => {
           d.edges.push(edge);
         });
-        setSelectedEdgeId(edge.id);
+        setSelectedEdgeIds([edge.id]);
         setSelectedNodeIds([]);
       }
       return;
     }
 
     if (e.shiftKey) {
-      setSelectedNodeIds((prev) => (prev.includes(node.id) ? prev.filter((id) => id !== node.id) : [...prev, node.id]));
-    } else if (!selectedNodeIds.includes(node.id)) {
-      setSelectedNodeIds([node.id]);
+      const nextIds = selectedNodeIds.includes(node.id)
+        ? selectedNodeIds.filter((id) => id !== node.id)
+        : [...selectedNodeIds, node.id];
+      setSelectedNodeIds(nextIds);
+      // 함께 선택된 노드 사이 연결선도 같이 선택한다
+      setSelectedEdgeIds((prev) => Array.from(new Set([...prev, ...connectingEdgeIdsFor(nextIds)])));
+    } else {
+      if (!selectedNodeIds.includes(node.id)) setSelectedNodeIds([node.id]);
+      setSelectedEdgeIds([]);
     }
-    setSelectedEdgeId(null);
     if (readonly) return;
 
     const starts = new Map<string, Pt>();
@@ -644,7 +713,7 @@ export default function Editor({
       if (rect.w < 4 && rect.h < 4) {
         if (!shift) {
           setSelectedNodeIds([]);
-          setSelectedEdgeId(null);
+          setSelectedEdgeIds([]);
           setPendingSource(null);
         }
         return;
@@ -652,8 +721,11 @@ export default function Editor({
       const hits = (latestRef.current?.nodes || [])
         .filter((n) => n.x < rect.x + rect.w && n.x + n.w > rect.x && n.y < rect.y + rect.h && n.y + n.h > rect.y)
         .map((n) => n.id);
-      setSelectedNodeIds(shift ? Array.from(new Set([...prevSelection, ...hits])) : hits);
-      if (hits.length > 0) setSelectedEdgeId(null);
+      const finalIds = shift ? Array.from(new Set([...prevSelection, ...hits])) : hits;
+      setSelectedNodeIds(finalIds);
+      // 선택된 노드 사이 연결선도 같이 선택한다
+      const connected = connectingEdgeIdsFor(finalIds);
+      setSelectedEdgeIds(shift ? (prev) => Array.from(new Set([...prev, ...connected])) : connected);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -673,21 +745,26 @@ export default function Editor({
 
   const deleteSelection = () => {
     if (readonly || !data) return;
-    if (selectedEdgeId) {
+    if (selectedNodeIds.length === 0 && selectedEdgeIds.length === 0) return;
+    if (selectedNodeIds.length === 0) {
+      const edgeSet = new Set(selectedEdgeIds);
       updateData((d) => {
-        d.edges = d.edges.filter((e) => e.id !== selectedEdgeId);
+        d.edges = d.edges.filter((e) => !edgeSet.has(e.id));
       });
-      setSelectedEdgeId(null);
+      setSelectedEdgeIds([]);
       return;
     }
-    if (selectedNodeIds.length === 0) return;
     const removeSet = new Set(selectedNodeIds);
+    const removeEdgeSet = new Set(selectedEdgeIds);
     updateData((d) => {
       d.nodes = d.nodes.filter((n) => !removeSet.has(n.id));
-      d.edges = d.edges.filter((e) => !removeSet.has(e.source) && !removeSet.has(e.target));
+      d.edges = d.edges.filter(
+        (e) => !removeSet.has(e.source) && !removeSet.has(e.target) && !removeEdgeSet.has(e.id),
+      );
       cleanupGroups(d);
     });
     setSelectedNodeIds([]);
+    setSelectedEdgeIds([]);
   };
 
   useEffect(() => {
@@ -707,7 +784,7 @@ export default function Editor({
         return;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedNodeIds.length > 0 || selectedEdgeId) {
+        if (selectedNodeIds.length > 0 || selectedEdgeIds.length > 0) {
           e.preventDefault();
           deleteSelection();
         }
@@ -716,7 +793,7 @@ export default function Editor({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNodeIds, selectedEdgeId, data, readonly]);
+  }, [selectedNodeIds, selectedEdgeIds, data, readonly]);
 
   const duplicateSelection = () => {
     if (readonly || selectedNodes.length === 0) return;
@@ -830,6 +907,46 @@ export default function Editor({
     setTab('anim');
   };
 
+  const createAnimationFromEdges = () => {
+    if (readonly || !data || selectedEdgeIds.length === 0) return;
+    const edges = data.edges.filter((e) => selectedEdgeIds.includes(e.id));
+    if (edges.length === 0) return;
+    const adjacency = new Map<string, DiagramEdge[]>();
+    edges.forEach((e) => {
+      adjacency.set(e.source, [...(adjacency.get(e.source) || []), e]);
+      adjacency.set(e.target, [...(adjacency.get(e.target) || []), e]);
+    });
+    const nodesInEdges = Array.from(adjacency.keys());
+    const start = [...nodesInEdges].sort((a, b) => (adjacency.get(a)?.length || 0) - (adjacency.get(b)?.length || 0))[0];
+    const seq: string[] = [start];
+    const used = new Set<string>();
+    let current = start;
+    while (used.size < edges.length) {
+      const nextEdge = (adjacency.get(current) || []).find((e) => !used.has(e.id));
+      if (!nextEdge) break;
+      used.add(nextEdge.id);
+      const nextNode = nextEdge.source === current ? nextEdge.target : nextEdge.source;
+      if (seq.includes(nextNode)) break;
+      seq.push(nextNode);
+      current = nextNode;
+    }
+    if (used.size !== edges.length || seq.length !== edges.length + 1) {
+      window.alert('선택한 연결선이 하나의 체인(노드-연결선-노드…) 형태로 연결되어 있지 않습니다.');
+      return;
+    }
+    const anim: AnimationDef = {
+      id: uid(),
+      name: `연결선 체인 애니메이션 ${(data.animations.length || 0) + 1}`,
+      moving: { kind: 'icon', label: '▶', text: '' },
+      path: { kind: 'custom', edgeId: null, nodeIds: seq },
+      speed: 1,
+    };
+    updateData((d) => {
+      d.animations.push(anim);
+    });
+    setTab('anim');
+  };
+
   const updateAnim = (id: string, fn: (a: AnimationDef) => void) => {
     updateData(
       (d) => {
@@ -894,17 +1011,20 @@ export default function Editor({
     if (fromStep && fromStep.animId === toStep.animId) {
       const anim = data.animations.find((a) => a.id === toStep.animId);
       if (anim) {
-        const centers = buildRoute(anim, data).centers;
+        // 기존 연결선이 있으면 그 곡선을 따라 이동한다
+        const route = buildRoute(anim, data);
         const lo = Math.min(fromStep.animStepIdx, toStep.animStepIdx);
         const hi = Math.max(fromStep.animStepIdx, toStep.animStepIdx);
-        travel = centers.slice(lo, hi + 1);
+        travel = route.points.slice(route.stepIndices[lo], route.stepIndices[hi] + 1);
         if (idx < fromIdx) travel = [...travel].reverse();
       }
     }
     if (travel.length === 0) {
       const anim = data.animations.find((a) => a.id === toStep.animId);
-      const centers = anim ? buildRoute(anim, data).centers : [];
-      travel = [iconPosRef.current, ...centers.slice(0, toStep.animStepIdx + 1)];
+      const route = anim ? buildRoute(anim, data) : null;
+      travel = route
+        ? [iconPosRef.current, ...route.points.slice(0, route.stepIndices[toStep.animStepIdx] + 1)]
+        : [iconPosRef.current, toStep.point];
     }
     if (travel.length < 2) {
       iconPosRef.current = toStep.point;
@@ -1399,20 +1519,51 @@ export default function Editor({
                         onClick={(ev) => {
                           if (preview || readonly) return;
                           ev.stopPropagation();
-                          setSelectedEdgeId(edge.id);
-                          setSelectedNodeIds([]);
+                          if (ev.shiftKey) {
+                            setSelectedEdgeIds((prev) =>
+                              prev.includes(edge.id) ? prev.filter((id) => id !== edge.id) : [...prev, edge.id],
+                            );
+                          } else {
+                            setSelectedEdgeIds([edge.id]);
+                            setSelectedNodeIds([]);
+                          }
                         }}
                       />
+                      {selectedEdgeIds.includes(edge.id) && (
+                        <path d={d} fill="none" stroke="#818cf8" strokeWidth={11} opacity={0.28} strokeLinecap="round" pointerEvents="none" />
+                      )}
                       <path
                         d={d}
                         fill="none"
-                        stroke={selectedEdgeId === edge.id ? '#4f46e5' : 'url(#edgeGrad)'}
-                        strokeWidth={selectedEdgeId === edge.id ? 3.4 : 2.6}
+                        stroke={selectedEdgeIds.includes(edge.id) ? '#4f46e5' : 'url(#edgeGrad)'}
+                        strokeWidth={selectedEdgeIds.includes(edge.id) ? 4 : 2.6}
                         pointerEvents="none"
-                        className={edge.arrow === 'one' ? 'edge-flow' : undefined}
+                        className={selectedEdgeIds.includes(edge.id) ? undefined : edge.arrow === 'one' ? 'edge-flow' : undefined}
                         markerEnd={edge.arrow !== 'none' ? 'url(#arrowHead)' : undefined}
                         markerStart={edge.arrow === 'two' ? 'url(#arrowHeadStart)' : undefined}
                       />
+                      {selectedEdgeIds.includes(edge.id) && sNode && tNode && (
+                        <>
+                          <circle
+                            cx={(nodeCenter(tNode).x >= nodeCenter(sNode).x ? sNode.x + sNode.w : sNode.x)}
+                            cy={nodeCenter(sNode).y}
+                            r={6}
+                            fill="#fff"
+                            stroke="#4f46e5"
+                            strokeWidth={2.5}
+                            pointerEvents="none"
+                          />
+                          <circle
+                            cx={(nodeCenter(tNode).x >= nodeCenter(sNode).x ? tNode.x : tNode.x + tNode.w)}
+                            cy={nodeCenter(tNode).y}
+                            r={6}
+                            fill="#fff"
+                            stroke="#4f46e5"
+                            strokeWidth={2.5}
+                            pointerEvents="none"
+                          />
+                        </>
+                      )}
                       {edge.label && mid && (
                         <text x={mid.x} y={mid.y} textAnchor="middle" fontSize="12" fontWeight="700" fill="#4f46e5" pointerEvents="none">
                           {edge.label}
@@ -1551,6 +1702,45 @@ export default function Editor({
 
             {tab === 'props' ? (
               <div className="insp-body">
+                {selectedNodes.length > 0 && selectedEdgeIds.length > 0 && (
+                  <div className="group-info" style={{ marginBottom: 16 }}>
+                    <b>노드 {selectedNodes.length} · 연결선 {selectedEdgeIds.length} 선택됨</b>
+                    <span>연결선은 노드와 함께 선택됐습니다. 애니메이션을 만들면 기존 연결선을 따라 이동합니다.</span>
+                    <div className="seg cols3" style={{ marginTop: 11 }}>
+                      {(['none', 'one', 'two'] as const).map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          disabled={readonly}
+                          onClick={() =>
+                            updateData((d) => {
+                              d.edges.forEach((e) => {
+                                if (selectedEdgeIds.includes(e.id)) e.arrow = a;
+                              });
+                            })
+                          }
+                        >
+                          {a === 'none' ? '화살표 없음' : a === 'one' ? '단방향 →' : '양방향 ↔'}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                      <button type="button" className="btn teal sm" style={{ flex: 1 }} disabled={readonly} onClick={createAnimationFromEdges}>
+                        선택 연결선으로 애니메이션
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => {
+                          setSelectedNodeIds([]);
+                          setSelectedEdgeIds([]);
+                        }}
+                      >
+                        선택 해제
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {selectedEdge ? (
                   <>
                     <h4>선택된 연결선</h4>
@@ -1758,7 +1948,7 @@ export default function Editor({
                             className="btn ghost sm"
                             onClick={() => {
                               setSelectedNodeIds(g.nodeIds);
-                              setSelectedEdgeId(null);
+                              setSelectedEdgeIds(connectingEdgeIdsFor(g.nodeIds));
                             }}
                           >
                             선택
