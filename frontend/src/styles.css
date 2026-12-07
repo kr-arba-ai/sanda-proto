@@ -202,6 +202,7 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .presence-users { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .presence-pill { display: inline-flex; align-items: center; gap: 6px; background: #eef2ff; border: 1px solid #c7d2fe; color: var(--primary-dark); border-radius: 999px; padding: 4px 11px 4px 5px; font-size: 12px; font-weight: 750; white-space: nowrap; }
 .presence-avatar { width: 20px; height: 20px; border-radius: 50%; background: var(--grad-primary); color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 800; flex: none; }
+.presence-conn { background: #fff; border: 1px solid #c7d2fe; border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 800; color: var(--primary-dark); white-space: nowrap; }
 .export-wrap { position: relative; }
 .export-menu { position: absolute; right: 0; top: calc(100% + 8px); background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 44px rgba(0,0,0,.16); padding: 8px; width: 230px; z-index: 60; }
 .export-menu button { display: flex; width: 100%; justify-content: space-between; border: 0; background: transparent; padding: 10px 12px; border-radius: 9px; font-size: 13.5px; text-align: left; }
@@ -310,6 +311,7 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .anim-step-jump:hover:not(:disabled) { color: var(--primary); text-decoration: underline; }
 .anim-step-jump:disabled { cursor: default; opacity: .55; }
 .anim-steps-add { display: flex; gap: 7px; align-items: center; }
+.anim-add-btn { flex: none; white-space: nowrap; }
 .anim-steps-add select { flex: 1; min-width: 0; }
 .anim-fields { display: grid; gap: 8px; margin-top: 11px; }
 .anim-fields .row2 { display: grid; grid-template-columns: 1fr 88px; gap: 8px; }

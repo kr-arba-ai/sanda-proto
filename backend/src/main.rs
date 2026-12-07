@@ -1555,8 +1555,12 @@ fn broadcast_presence(state: &AppState, doc_id: &str) {
         let mut users: Vec<Value> = Vec::new();
         if let Some(list) = list {
             for (_, _, uid, dname, uname) in list.iter() {
-                if !users.iter().any(|u| u.get("id").and_then(|v| v.as_str()) == Some(uid.as_str())) {
-                    users.push(json!({ "id": uid, "display_name": dname, "username": uname }));
+                if let Some(existing) = users.iter_mut().find(|u| u.get("id").and_then(|v| v.as_str()) == Some(uid.as_str())) {
+                    // 같은 사용자의 동시 접속(다중 창/기기)은 개수로 표시한다
+                    let cur = existing.get("connections").and_then(|v| v.as_i64()).unwrap_or(1);
+                    existing["connections"] = json!(cur + 1);
+                } else {
+                    users.push(json!({ "id": uid, "display_name": dname, "username": uname, "connections": 1 }));
                 }
             }
         }

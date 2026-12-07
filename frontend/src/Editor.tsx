@@ -477,7 +477,7 @@ export default function Editor({
   const [pendingSource, setPendingSource] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [presence, setPresence] = useState(1);
-  const [presenceUsers, setPresenceUsers] = useState<{ id: string; display_name: string; username: string }[]>([]);
+  const [presenceUsers, setPresenceUsers] = useState<{ id: string; display_name: string; username: string; connections?: number }[]>([]);
   const [remoteNotice, setRemoteNotice] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -2543,6 +2543,7 @@ export default function Editor({
                 <span className="presence-avatar">{(u.display_name || u.username || '?').slice(0, 1).toUpperCase()}</span>
                 {u.display_name || u.username}
                 {u.id === currentUser.id ? ' (나)' : ''}
+                {(u.connections || 1) > 1 && <span className="presence-conn">{u.connections}개 접속</span>}
               </span>
             ))}
           </span>
@@ -3567,6 +3568,15 @@ export default function Editor({
                               : anim.path.nodeIds.map((id) => nodeMap.get(id)?.title || '?').join(' → ')}
                           </span>
                         </div>
+                        <button
+                          type="button"
+                          className="btn ghost sm anim-add-btn"
+                          title="선택한 노드/연결선을 단계 끝에 추가"
+                          disabled={readonly || (selectedNodes.length === 0 && selectedEdgeIds.length !== 1)}
+                          onClick={() => addSelectedAsSteps(anim)}
+                        >
+                          + 단계 추가
+                        </button>
                         <button type="button" className="btn danger sm" disabled={readonly} onClick={() => {
                           updateData((d) => {
                             d.animations = d.animations.filter((a) => a.id !== anim.id);
@@ -3718,16 +3728,6 @@ export default function Editor({
                                 )}
                               </span>
                             ))}
-                          </div>
-                          <div className="anim-steps-add">
-                            <button
-                              type="button"
-                              className="btn ghost sm"
-                              disabled={readonly || (selectedNodes.length === 0 && selectedEdgeIds.length !== 1)}
-                              onClick={() => addSelectedAsSteps(anim)}
-                            >
-                              + 단계 추가
-                            </button>
                           </div>
                           <p className="desc" style={{ margin: 0 }}>
                             캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어지며, 이미 지난 단계로 되돌아가지 않습니다. 연결선 하나를 선택하면 도착 노드만 이어집니다. 단계 칩을 클릭하면 그 단계 구간을 재생해 볼 수 있습니다.
