@@ -108,7 +108,28 @@ function nodeCenter(n: DiagramNode): Pt {
   return { x: n.x + n.w / 2, y: n.y + n.h / 2 };
 }
 
-function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>): string | null {
+/** 같은 노드 쌍을 잇는 연결선이 여러 개면 서로 겹치지 않게 평행 오프셋을 적용한다 */
+function edgeParallelOffset(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData): Pt {
+  const s = map.get(edge.source);
+  const t = map.get(edge.target);
+  if (!s || !t) return { x: 0, y: 0 };
+  const group = data.edges.filter(
+    (e) => (e.source === edge.source && e.target === edge.target) || (e.source === edge.target && e.target === edge.source),
+  );
+  const idx = group.findIndex((e) => e.id === edge.id);
+  if (idx < 0 || group.length < 2) return { x: 0, y: 0 };
+  const sc = nodeCenter(s);
+  const tc = nodeCenter(t);
+  const left = sc.x <= tc.x ? sc : tc;
+  const right = sc.x <= tc.x ? tc : sc;
+  const dx = right.x - left.x;
+  const dy = right.y - left.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const amt = (idx - (group.length - 1) / 2) * 36;
+  return { x: (-dy / len) * amt, y: (dx / len) * amt };
+}
+
+function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData): string | null {
   const s = map.get(edge.source);
   const t = map.get(edge.target);
   if (!s || !t) return null;
@@ -118,7 +139,8 @@ function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>): string | n
   const sx = toRight ? s.x + s.w : s.x;
   const tx = toRight ? t.x : t.x + t.w;
   const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
-  return `M ${sx} ${sc.y} C ${sx + dx} ${sc.y}, ${tx - dx} ${tc.y}, ${tx} ${tc.y}`;
+  const off = edgeParallelOffset(edge, map, data);
+  return `M ${sx} ${sc.y} C ${sx + dx + off.x} ${sc.y + off.y}, ${tx - dx + off.x} ${tc.y + off.y}, ${tx} ${tc.y}`;
 }
 
 function dist(a: Pt, b: Pt): number {
@@ -158,9 +180,9 @@ interface RouteInfo {
   labelMid: Pt | null;
 }
 
-function bezierSamples(sx: number, sy: number, tx: number, ty: number, dx: number): Pt[] {
-  const c1 = { x: sx + dx, y: sy };
-  const c2 = { x: tx - dx, y: ty };
+function bezierSamples(sx: number, sy: number, tx: number, ty: number, dx: number, offX = 0, offY = 0): Pt[] {
+  const c1 = { x: sx + dx + offX, y: sy + offY };
+  const c2 = { x: tx - dx + offX, y: ty + offY };
   const pts: Pt[] = [];
   for (let i = 0; i <= 24; i++) {
     const t0 = i / 24;
@@ -179,6 +201,7 @@ function edgeSegmentPoints(
   map: Map<string, DiagramNode>,
   fromId: string,
   toId: string,
+  data: DiagramData,
 ): Pt[] | null {
   const s = map.get(edge.source);
   const t = map.get(edge.target);
@@ -191,22 +214,25 @@ function edgeSegmentPoints(
   const sx = toRight ? s.x + s.w : s.x;
   const tx = toRight ? t.x : t.x + t.w;
   const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
-  const samples = bezierSamples(sx, sc.y, tx, tc.y, dx);
+  const off = edgeParallelOffset(edge, map, data);
+  const samples = bezierSamples(sx, sc.y, tx, tc.y, dx, off.x, off.y);
   const forward = fromId === edge.source && toId === edge.target;
   const ordered = forward ? samples : [...samples].reverse();
   return [nodeCenter(fromNode), ...ordered, nodeCenter(toNode)];
 }
 
 function connectingEdgeBetween(data: DiagramData, a: string, b: string): DiagramEdge | undefined {
-  return data.edges.find(
-    (e) => (e.source === a && e.target === b) || (e.source === b && e.target === a),
+  // 이동 방향과 같은 연결선을 우선 선택한다 (단방향 왕복의 가는 길/돌아오는 길 구분)
+  return (
+    data.edges.find((e) => e.source === a && e.target === b) ||
+    data.edges.find((e) => e.source === b && e.target === a)
   );
 }
 
 /** 연결선 라벨의 중심 위치(곡선 중간에서 위쪽으로 띄운 지점)와 크기 */
-function edgeLabelRect(edge: DiagramEdge, map: Map<string, DiagramNode>) {
+function edgeLabelRect(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData) {
   if (!edge.label) return null;
-  const seg = edgeSegmentPoints(edge, map, edge.source, edge.target);
+  const seg = edgeSegmentPoints(edge, map, edge.source, edge.target, data);
   if (!seg || seg.length < 3) return null;
   const midIdx = Math.floor(seg.length / 2);
   const p = seg[midIdx];
@@ -234,7 +260,7 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
     if (!edge || !map.get(edge.source) || !map.get(edge.target)) {
       return { points: [], centers: [], stepIndices: [], valid: false, labelMid: null };
     }
-    const seg = edgeSegmentPoints(edge, map, edge.source, edge.target);
+    const seg = edgeSegmentPoints(edge, map, edge.source, edge.target, data);
     if (!seg) return { points: [], centers: [], stepIndices: [], valid: false, labelMid: null };
     const centers = [nodeCenter(map.get(edge.source)!), nodeCenter(map.get(edge.target)!)];
     return {
@@ -267,7 +293,7 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
     const aId = anim.path.nodeIds[i - 1];
     const bId = anim.path.nodeIds[i];
     const edge = connectingEdgeBetween(data, aId, bId);
-    const seg = edge ? edgeSegmentPoints(edge, map, aId, bId) : null;
+    const seg = edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
     const useSeg = seg || [centers[i - 1], centers[i]];
     if (points.length === 0) points.push(useSeg[0]);
     points.push(...useSeg.slice(1));
@@ -1481,7 +1507,7 @@ export default function Editor({
     const obstacles: Rect[] = [];
     data.nodes.forEach((n) => obstacles.push({ x: n.x - 6, y: n.y - 6, w: n.w + 12, h: n.h + 12 }));
     data.edges.forEach((e) => {
-      const lr = edgeLabelRect(e, nodeMap);
+      const lr = edgeLabelRect(e, nodeMap, data);
       if (lr) obstacles.push({ x: lr.x - lr.w / 2, y: lr.y - lr.h / 2, w: lr.w, h: lr.h });
     });
     const overlapArea = (a: Rect, b: Rect) => {
@@ -1862,12 +1888,12 @@ export default function Editor({
                   </linearGradient>
                 </defs>
                 {data.edges.map((edge) => {
-                  const d = edgePathD(edge, nodeMap);
+                  const d = edgePathD(edge, nodeMap, data);
                   if (!d) return null;
                   const sNode = nodeMap.get(edge.source);
                   const tNode = nodeMap.get(edge.target);
-                  const lr = edgeLabelRect(edge, nodeMap);
-                  const segPts = edgeSegmentPoints(edge, nodeMap, edge.source, edge.target);
+                  const lr = edgeLabelRect(edge, nodeMap, data);
+                  const segPts = edgeSegmentPoints(edge, nodeMap, edge.source, edge.target, data);
                   const chevronAt = (f: number, backward: boolean) => {
                     if (!segPts) return null;
                     const p = pointAlongPolyline(segPts, f);

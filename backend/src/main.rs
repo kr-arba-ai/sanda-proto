@@ -234,7 +234,7 @@ fn direction_example_diagram() -> Value {
             { "id": "dir-l-a", "type": "text", "title": "순방향 →", "text": "단방향 연결선을 따라 A → B", "url": "", "x": 80, "y": 36, "w": 240, "h": 64, "z": 1, "groupId": null, "icon": "→" },
             { "id": "dir-a", "type": "text", "title": "출발 A", "text": "", "url": "", "x": 80, "y": 120, "w": 200, "h": 96, "z": 2, "groupId": null, "icon": "A" },
             { "id": "dir-b", "type": "text", "title": "도착 B", "text": "", "url": "", "x": 380, "y": 120, "w": 200, "h": 96, "z": 3, "groupId": null, "icon": "B" },
-            { "id": "dir-l-b", "type": "text", "title": "역방향 ←", "text": "단방향 연결선을 거꾸로 이동 D → C", "url": "", "x": 680, "y": 36, "w": 260, "h": 64, "z": 4, "groupId": null, "icon": "←" },
+            { "id": "dir-l-b", "type": "text", "title": "역방향 ←", "text": "돌아오는 연결선을 따라 이동 D → C", "url": "", "x": 680, "y": 36, "w": 260, "h": 64, "z": 4, "groupId": null, "icon": "←" },
             { "id": "dir-c", "type": "text", "title": "출발 C", "text": "", "url": "", "x": 680, "y": 120, "w": 200, "h": 96, "z": 5, "groupId": null, "icon": "C" },
             { "id": "dir-d", "type": "text", "title": "도착 D", "text": "", "url": "", "x": 980, "y": 120, "w": 200, "h": 96, "z": 6, "groupId": null, "icon": "D" },
             { "id": "dir-l-c", "type": "text", "title": "양방향 순방향 →", "text": "양방향 연결선을 E → F", "url": "", "x": 80, "y": 336, "w": 260, "h": 64, "z": 7, "groupId": null, "icon": "→" },
@@ -247,6 +247,7 @@ fn direction_example_diagram() -> Value {
         "edges": [
             { "id": "dir-e-ab", "source": "dir-a", "target": "dir-b", "arrow": "one", "label": "단방향" },
             { "id": "dir-e-cd", "source": "dir-c", "target": "dir-d", "arrow": "one", "label": "단방향" },
+            { "id": "dir-e-dc", "source": "dir-d", "target": "dir-c", "arrow": "one", "label": "돌아오는 길" },
             { "id": "dir-e-ef", "source": "dir-e", "target": "dir-f", "arrow": "two", "label": "양방향" },
             { "id": "dir-e-gh", "source": "dir-g", "target": "dir-h", "arrow": "two", "label": "양방향" }
         ],
@@ -259,6 +260,32 @@ fn direction_example_diagram() -> Value {
         ],
         "combos": [
             { "id": "dir-c-all", "name": "방향 예제 전체 (순차)", "animationIds": ["dir-a-fwd", "dir-a-rev", "dir-bi-fwd", "dir-bi-rev"], "mode": "sequential" }
+        ]
+    })
+}
+
+fn roundtrip_example_diagram() -> Value {
+    json!({
+        "nodes": [
+            { "id": "rt-l1", "type": "text", "title": "단방향 왕복", "text": "가는 연결선(위)과 돌아오는 연결선(아래) 두 개를 따라 이동", "url": "", "x": 80, "y": 36, "w": 340, "h": 64, "z": 1, "groupId": null, "icon": "↔" },
+            { "id": "rt-x", "type": "text", "title": "노드 X", "text": "", "url": "", "x": 120, "y": 150, "w": 200, "h": 96, "z": 2, "groupId": null, "icon": "X" },
+            { "id": "rt-y", "type": "text", "title": "노드 Y", "text": "", "url": "", "x": 480, "y": 150, "w": 200, "h": 96, "z": 3, "groupId": null, "icon": "Y" },
+            { "id": "rt-l2", "type": "text", "title": "양방향 왕복", "text": "양방향 연결선 하나로 왔다갔다 이동", "url": "", "x": 80, "y": 380, "w": 340, "h": 64, "z": 4, "groupId": null, "icon": "↔" },
+            { "id": "rt-p", "type": "text", "title": "노드 P", "text": "", "url": "", "x": 120, "y": 494, "w": 200, "h": 96, "z": 5, "groupId": null, "icon": "P" },
+            { "id": "rt-q", "type": "text", "title": "노드 Q", "text": "", "url": "", "x": 480, "y": 494, "w": 200, "h": 96, "z": 6, "groupId": null, "icon": "Q" }
+        ],
+        "edges": [
+            { "id": "rt-e-fwd", "source": "rt-x", "target": "rt-y", "arrow": "one", "label": "가는 길" },
+            { "id": "rt-e-back", "source": "rt-y", "target": "rt-x", "arrow": "one", "label": "돌아오는 길" },
+            { "id": "rt-e-bi", "source": "rt-p", "target": "rt-q", "arrow": "two", "label": "양방향" }
+        ],
+        "groups": [],
+        "animations": [
+            { "id": "rt-a-trip", "name": "단방향 왕복 (→ 돌아오기 ←)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["rt-x", "rt-y", "rt-x"] }, "speed": 1 },
+            { "id": "rt-a-bi", "name": "양방향 왕복 (→ ←)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["rt-p", "rt-q", "rt-p"] }, "speed": 1 }
+        ],
+        "combos": [
+            { "id": "rt-c-all", "name": "왕복 예제 전체 (순차)", "animationIds": ["rt-a-trip", "rt-a-bi"], "mode": "sequential" }
         ]
     })
 }
@@ -325,18 +352,47 @@ fn seed_test_users(conn: &Connection) {
             .flatten();
         if let Some(ws_id) = first_ws {
             let title = "방향 애니메이션 예제 (순방향/역방향/양방향)";
-            let doc_exists: bool = conn
+            let existing: Option<(String, String)> = conn
+                .query_row(
+                    "SELECT id, data FROM documents WHERE workspace_id = ?1 AND title = ?2",
+                    params![ws_id, title],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .ok()
+                .flatten();
+            match existing {
+                None => {
+                    let t2 = now();
+                    let _ = conn.execute(
+                        "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                        params![new_id(), ws_id, title, direction_example_diagram().to_string(), uid, t2],
+                    );
+                }
+                Some((doc_id, data_str)) => {
+                    // 돌아오는 연결선(dir-e-dc)이 없는 구 예제는 새 예제로 갱신
+                    if !data_str.contains("dir-e-dc") {
+                        let _ = conn.execute(
+                            "UPDATE documents SET data = ?1, updated_at = ?2 WHERE id = ?3",
+                            params![direction_example_diagram().to_string(), now(), doc_id],
+                        );
+                    }
+                }
+            }
+            // 왕복 애니메이션 예제 문서 (없을 때만 시드)
+            let rt_title = "왕복 애니메이션 예제 (단방향 두 연결선)";
+            let rt_exists: bool = conn
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM documents WHERE workspace_id = ?1 AND title = ?2)",
-                    params![ws_id, title],
+                    params![ws_id, rt_title],
                     |r| r.get(0),
                 )
                 .unwrap_or(false);
-            if !doc_exists {
-                let t2 = now();
+            if !rt_exists {
+                let t3 = now();
                 let _ = conn.execute(
                     "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                    params![new_id(), ws_id, title, direction_example_diagram().to_string(), uid, t2],
+                    params![new_id(), ws_id, rt_title, roundtrip_example_diagram().to_string(), uid, t3],
                 );
             }
         }
