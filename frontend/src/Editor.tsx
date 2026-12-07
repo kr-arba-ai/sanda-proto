@@ -129,18 +129,42 @@ function edgeParallelOffset(edge: DiagramEdge, map: Map<string, DiagramNode>, da
   return { x: (-dy / len) * amt, y: (dx / len) * amt };
 }
 
-function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData): string | null {
+/** 연결부 앵커: 같은 방향 변에 연결선이 여러 개면 변을 따라 서로 다른 높이에 분리한다 */
+function edgeAnchors(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData) {
   const s = map.get(edge.source);
   const t = map.get(edge.target);
   if (!s || !t) return null;
   const sc = nodeCenter(s);
   const tc = nodeCenter(t);
   const toRight = tc.x >= sc.x;
-  const sx = toRight ? s.x + s.w : s.x;
-  const tx = toRight ? t.x : t.x + t.w;
-  const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
+  const anchorY = (node: DiagramNode, side: string): number => {
+    const incident = data.edges.filter((e) => {
+      if (e.source !== node.id && e.target !== node.id) return false;
+      const other = map.get(e.source === node.id ? e.target : e.source);
+      if (!other) return false;
+      const oc = nodeCenter(other);
+      const nc = nodeCenter(node);
+      const otherSide = oc.x >= nc.x ? 'right' : 'left';
+      return otherSide === side;
+    });
+    const idx = incident.findIndex((e) => e.id === edge.id);
+    if (idx < 0) return nodeCenter(node).y;
+    return node.y + node.h * ((idx + 1) / (incident.length + 1));
+  };
+  return {
+    sx: toRight ? s.x + s.w : s.x,
+    sy: anchorY(s, toRight ? 'right' : 'left'),
+    tx: toRight ? t.x : t.x + t.w,
+    ty: anchorY(t, toRight ? 'left' : 'right'),
+  };
+}
+
+function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData): string | null {
+  const a = edgeAnchors(edge, map, data);
+  if (!a) return null;
+  const dx = Math.max(48, Math.abs(a.tx - a.sx) * 0.45) * (a.tx >= a.sx ? 1 : -1);
   const off = edgeParallelOffset(edge, map, data);
-  return `M ${sx} ${sc.y} C ${sx + dx + off.x} ${sc.y + off.y}, ${tx - dx + off.x} ${tc.y + off.y}, ${tx} ${tc.y}`;
+  return `M ${a.sx} ${a.sy} C ${a.sx + dx + off.x} ${a.sy + off.y}, ${a.tx - dx + off.x} ${a.ty + off.y}, ${a.tx} ${a.ty}`;
 }
 
 function dist(a: Pt, b: Pt): number {
@@ -208,14 +232,11 @@ function edgeSegmentPoints(
   const fromNode = map.get(fromId);
   const toNode = map.get(toId);
   if (!s || !t || !fromNode || !toNode) return null;
-  const sc = nodeCenter(s);
-  const tc = nodeCenter(t);
-  const toRight = tc.x >= sc.x;
-  const sx = toRight ? s.x + s.w : s.x;
-  const tx = toRight ? t.x : t.x + t.w;
-  const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
+  const anchors = edgeAnchors(edge, map, data);
+  if (!anchors) return null;
+  const dx = Math.max(48, Math.abs(anchors.tx - anchors.sx) * 0.45) * (anchors.tx >= anchors.sx ? 1 : -1);
   const off = edgeParallelOffset(edge, map, data);
-  const samples = bezierSamples(sx, sc.y, tx, tc.y, dx, off.x, off.y);
+  const samples = bezierSamples(anchors.sx, anchors.sy, anchors.tx, anchors.ty, dx, off.x, off.y);
   const forward = fromId === edge.source && toId === edge.target;
   const ordered = forward ? samples : [...samples].reverse();
   return [nodeCenter(fromNode), ...ordered, nodeCenter(toNode)];
@@ -803,16 +824,7 @@ export default function Editor({
         const source = pendingSource;
         setPendingSource(null);
         setConnectMode(false);
-        if (data) {
-          const existing = data.edges.find(
-            (ed) => (ed.source === source && ed.target === node.id) || (ed.source === node.id && ed.target === source),
-          );
-          if (existing) {
-            setSelectedEdgeIds([existing.id]);
-            setSelectedNodeIds([]);
-            return;
-          }
-        }
+        // 같은 노드 쌍에도 연결선을 여러 개 만들 수 있다 (연결부를 하나로 강제하지 않음)
         const edge: DiagramEdge = { id: uid(), source, target: node.id, arrow: 'one', label: '' };
         updateData((d) => {
           d.edges.push(edge);
@@ -1890,9 +1902,8 @@ export default function Editor({
                 {data.edges.map((edge) => {
                   const d = edgePathD(edge, nodeMap, data);
                   if (!d) return null;
-                  const sNode = nodeMap.get(edge.source);
-                  const tNode = nodeMap.get(edge.target);
                   const lr = edgeLabelRect(edge, nodeMap, data);
+                  const anchors = edgeAnchors(edge, nodeMap, data);
                   const segPts = edgeSegmentPoints(edge, nodeMap, edge.source, edge.target, data);
                   const chevronAt = (f: number, backward: boolean) => {
                     if (!segPts) return null;
@@ -1946,11 +1957,11 @@ export default function Editor({
                         markerEnd={edge.arrow !== 'none' ? 'url(#arrowHead)' : undefined}
                         markerStart={edge.arrow === 'two' ? 'url(#arrowHeadStart)' : undefined}
                       />
-                      {selectedEdgeIds.includes(edge.id) && sNode && tNode && (
+                      {selectedEdgeIds.includes(edge.id) && anchors && (
                         <>
                           <circle
-                            cx={(nodeCenter(tNode).x >= nodeCenter(sNode).x ? sNode.x + sNode.w : sNode.x)}
-                            cy={nodeCenter(sNode).y}
+                            cx={anchors.sx}
+                            cy={anchors.sy}
                             r={6}
                             fill="#fff"
                             stroke="#4f46e5"
@@ -1958,8 +1969,8 @@ export default function Editor({
                             pointerEvents="none"
                           />
                           <circle
-                            cx={(nodeCenter(tNode).x >= nodeCenter(sNode).x ? tNode.x : tNode.x + tNode.w)}
-                            cy={nodeCenter(tNode).y}
+                            cx={anchors.tx}
+                            cy={anchors.ty}
                             r={6}
                             fill="#fff"
                             stroke="#4f46e5"
