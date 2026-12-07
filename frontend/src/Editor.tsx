@@ -475,6 +475,8 @@ export default function Editor({
   const pingDirRef = useRef<1 | -1>(1);
   const lastDurationRef = useRef(900);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inspectorFileRef = useRef<HTMLInputElement | null>(null);
+  const animFileRefs = useRef(new Map<string, HTMLInputElement | null>());
   const counterRef = useRef(0);
   const canvasRef = useRef<HTMLElement | null>(null);
   const cameraRef = useRef(camera);
@@ -2447,10 +2449,10 @@ export default function Editor({
                     {selectedNode.type === 'image' && (
                       <div className="field">
                         <label>이미지 파일 (10MB 이하)</label>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={readonly}
+                        <div
+                          className="paste-zone"
+                          tabIndex={0}
+                          aria-label="이미지 붙여넣기 영역"
                           onPaste={async (e) => {
                             e.preventDefault();
                             e.stopPropagation();
@@ -2459,6 +2461,38 @@ export default function Editor({
                             const id = await uploadImageFile(f);
                             if (id) updateNode(selectedNode.id, { assetId: id, type: 'image' });
                           }}
+                          onDragOver={(e) => {
+                            if (!readonly) e.preventDefault();
+                          }}
+                          onDrop={async (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (readonly) return;
+                            const f = e.dataTransfer.files?.[0];
+                            if (!f) return;
+                            const id = await uploadImageFile(f);
+                            if (id) updateNode(selectedNode.id, { assetId: id, type: 'image' });
+                          }}
+                        >
+                          <span className="paste-zone-text">여기를 클릭해 포커스한 뒤 Ctrl+V 붙여넣기</span>
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            disabled={readonly}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              inspectorFileRef.current?.click();
+                            }}
+                          >
+                            파일 선택
+                          </button>
+                        </div>
+                        <input
+                          ref={inspectorFileRef}
+                          type="file"
+                          className="hidden"
+                          accept="image/*"
+                          disabled={readonly}
                           onChange={(e) => {
                             const f = e.target.files?.[0];
                             if (!f) return;
@@ -2688,13 +2722,10 @@ export default function Editor({
                         )}
                         {anim.moving.kind === 'image' && (
                           <div className="anim-image-field">
-                            {anim.moving.assetId && (
-                              <img className="anim-moving-thumb" src={`/api/assets/${anim.moving.assetId}`} alt="이동 이미지" />
-                            )}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={readonly}
+                            <div
+                              className="paste-zone"
+                              tabIndex={0}
+                              aria-label="이동 이미지 붙여넣기 영역"
                               onPaste={async (e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
@@ -2703,6 +2734,44 @@ export default function Editor({
                                 const id = await uploadImageFile(f);
                                 if (id) updateAnim(anim.id, (a) => { a.moving.assetId = id; });
                               }}
+                              onDragOver={(e) => {
+                                if (!readonly) e.preventDefault();
+                              }}
+                              onDrop={async (e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (readonly) return;
+                                const f = e.dataTransfer.files?.[0];
+                                if (!f) return;
+                                const id = await uploadImageFile(f);
+                                if (id) updateAnim(anim.id, (a) => { a.moving.assetId = id; });
+                              }}
+                            >
+                              {anim.moving.assetId && (
+                                <img className="anim-moving-thumb" src={`/api/assets/${anim.moving.assetId}`} alt="이동 이미지" />
+                              )}
+                              <span className="paste-zone-text">여기를 클릭해 포커스한 뒤 Ctrl+V 붙여넣기</span>
+                              <button
+                                type="button"
+                                className="btn ghost sm"
+                                disabled={readonly}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  animFileRefs.current.get(anim.id)?.click();
+                                }}
+                              >
+                                파일 선택
+                              </button>
+                            </div>
+                            <input
+                              ref={(el) => {
+                                if (el) animFileRefs.current.set(anim.id, el);
+                                else animFileRefs.current.delete(anim.id);
+                              }}
+                              type="file"
+                              className="hidden"
+                              accept="image/*"
+                              disabled={readonly}
                               onChange={(e) => {
                                 const f = e.target.files?.[0];
                                 if (!f) return;
@@ -2712,7 +2781,6 @@ export default function Editor({
                                 e.target.value = '';
                               }}
                             />
-                            <span className="muted" style={{ fontSize: 11 }}>파일 선택 또는 이 필드에 포커스 후 Ctrl+V 붙여넣기</span>
                           </div>
                         )}
                         {anim.moving.kind === 'svg' && (
