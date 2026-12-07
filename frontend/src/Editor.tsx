@@ -1663,7 +1663,10 @@ export default function Editor({
       if (e) {
         if (last === e.source) {
           toAdd = [e.target];
-        } else if (last !== e.target) {
+        } else if (last === e.target) {
+          // 양방향(무방향 포함) 연결선이면 반대쪽 끝을 이어 붙여 왔다갔다 할 수 있게 한다
+          if (e.arrow !== 'one') toAdd = [e.source];
+        } else {
           // 현재 끝과 이어지지 않은 연결선이면 시작 노드로 순간이동한 뒤 구간을 따라 이동한다
           toAdd = [e.source, e.target];
           restartSegment = current.length - 1;
