@@ -724,6 +724,43 @@ export default function Editor({
 
   /* ---------- 선택 / 드래그 / 연결 ---------- */
 
+  const startResize = (e: React.PointerEvent, node: DiagramNode) => {
+    if (readonly || preview) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startW = node.w;
+    const startH = node.h;
+    let pushed = false;
+    const onMove = (ev: PointerEvent) => {
+      if (!pushed && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 3) {
+        pushHistory();
+        pushed = true;
+      }
+      const dw = (ev.clientX - startX) / cameraRef.current.zoom;
+      const dh = (ev.clientY - startY) / cameraRef.current.zoom;
+      const nw = Math.max(90, startW + dw);
+      const nh = Math.max(52, startH + dh);
+      setData((prev) => {
+        if (!prev) return prev;
+        const next = cloneData(prev);
+        const n = next.nodes.find((x) => x.id === node.id);
+        if (n) {
+          n.w = nw;
+          n.h = nh;
+        }
+        return next;
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const handleNodePointerDown = (e: React.PointerEvent, node: DiagramNode) => {
     if (preview) {
       if (node.url) window.open(node.url, '_blank', 'noopener');
@@ -1237,6 +1274,11 @@ export default function Editor({
     }, duration + 80);
   };
 
+  const manualStep = (idx: number) => {
+    setAutoPlay(false);
+    animateToStep(idx);
+  };
+
   const startPreview = (animIds: string[]) => {
     if (!data) return;
     const validIds = animIds.filter((id) => {
@@ -1254,7 +1296,7 @@ export default function Editor({
     setPreviewAnimIds(validIds);
     setTravelDir(null);
     pingDirRef.current = 1;
-    setAutoPlay(false);
+    setAutoPlay(true);
     stepIdxRef.current = 0;
     setStepIdx(0);
     if (steps[0]) {
@@ -1553,7 +1595,7 @@ export default function Editor({
           display: 'flex',
           flexDirection: 'column',
           height: '100%',
-          justifyContent: node.text ? 'flex-start' : 'center',
+          justifyContent: 'center',
         }}
       >
         <div className="node-title">
@@ -1733,7 +1775,7 @@ export default function Editor({
                     key={`${s.animId}-${i}`}
                     type="button"
                     className={`step-item ${i === stepIdx ? 'on' : ''} ${i < stepIdx ? 'done' : ''}`}
-                    onClick={() => animateToStep(i)}
+                    onClick={() => manualStep(i)}
                   >
                     <span className="num">{i < stepIdx ? '✓' : i + 1}</span>
                     <span>
@@ -1744,8 +1786,8 @@ export default function Editor({
                 ))}
               </aside>
               <div className="step-controls">
-                <button type="button" className="ctl-btn" onClick={() => animateToStep(0)}>처음부터</button>
-                <button type="button" className="ctl-btn" disabled={stepIdx === 0} onClick={() => animateToStep(stepIdx - 1)}>◀ 이전</button>
+                <button type="button" className="ctl-btn" onClick={() => manualStep(0)}>처음부터</button>
+                <button type="button" className="ctl-btn" disabled={stepIdx === 0} onClick={() => manualStep(stepIdx - 1)}>◀ 이전</button>
                 <div className="now">
                   <b>
                     {travelDir === 'backward' ? '← ' : travelDir === 'forward' ? '→ ' : ''}
@@ -1757,7 +1799,7 @@ export default function Editor({
                       : ''}
                   </span>
                 </div>
-                <button type="button" className="ctl-btn next" disabled={stepIdx >= previewSteps.length - 1} onClick={() => animateToStep(stepIdx + 1)}>
+                <button type="button" className="ctl-btn next" disabled={stepIdx >= previewSteps.length - 1} onClick={() => manualStep(stepIdx + 1)}>
                   다음 단계 ▶
                 </button>
                 <button type="button" className="ctl-btn" onClick={() => setAutoPlay((v) => !v)}>
@@ -1825,6 +1867,25 @@ export default function Editor({
                   const sNode = nodeMap.get(edge.source);
                   const tNode = nodeMap.get(edge.target);
                   const lr = edgeLabelRect(edge, nodeMap);
+                  const segPts = edgeSegmentPoints(edge, nodeMap, edge.source, edge.target);
+                  const chevronAt = (f: number, backward: boolean) => {
+                    if (!segPts) return null;
+                    const p = pointAlongPolyline(segPts, f);
+                    const p0 = pointAlongPolyline(segPts, Math.max(0, f - 0.03));
+                    const p1 = pointAlongPolyline(segPts, Math.min(1, f + 0.03));
+                    const ang = (Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180) / Math.PI + (backward ? 180 : 0);
+                    return (
+                      <path
+                        key={`${edge.id}-${f}-${backward ? 'b' : 'f'}`}
+                        d="M -6 -6 L 7 0 L -6 6 Z"
+                        transform={`translate(${p.x} ${p.y}) rotate(${ang})`}
+                        fill={backward ? '#0d9488' : '#4f46e5'}
+                        stroke="#ffffff"
+                        strokeWidth={1.2}
+                        pointerEvents="none"
+                      />
+                    );
+                  };
                   return (
                     <g key={edge.id}>
                       <path
@@ -1879,6 +1940,18 @@ export default function Editor({
                             strokeWidth={2.5}
                             pointerEvents="none"
                           />
+                        </>
+                      )}
+                      {edge.arrow === 'one' && (
+                        <>
+                          {chevronAt(0.38, false)}
+                          {chevronAt(0.62, false)}
+                        </>
+                      )}
+                      {edge.arrow === 'two' && (
+                        <>
+                          {chevronAt(0.38, false)}
+                          {chevronAt(0.62, true)}
                         </>
                       )}
                       {lr && (
@@ -1982,6 +2055,9 @@ export default function Editor({
                     renderNodeContent(node)
                   )}
                   {node.url && editingNodeId !== node.id && <span className="node-url">🔗 {node.url}</span>}
+                  {!preview && !readonly && (
+                    <div className="node-resize-handle" title="크기 변경" onPointerDown={(e) => startResize(e, node)} />
+                  )}
                 </div>
               ))}
 
@@ -2008,10 +2084,10 @@ export default function Editor({
                   className="moving-icon"
                   data-export-exclude="true"
                   style={{ left: iconPos.x, top: iconPos.y }}
-                  onClick={() => animateToStep(stepIdx + 1)}
+                  onClick={() => manualStep(stepIdx + 1)}
                   title="다음 단계"
                 >
-                  ▶
+                  {travelDir === 'backward' ? '◀' : '▶'}
                 </div>
               )}
           </div>
