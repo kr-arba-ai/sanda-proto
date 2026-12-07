@@ -199,7 +199,9 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .rail button:disabled { opacity: .4; cursor: not-allowed; }
 .rail .sep { width: 26px; height: 1px; background: var(--line); margin: 7px 0; }
 
-.canvas-area { position: relative; overflow: hidden; background: linear-gradient(180deg,#ffffff,#f7f8ff); outline: none; }
+.canvas-area { position: relative; overflow: hidden; background: linear-gradient(180deg,#ffffff,#f7f8ff); outline: none; -webkit-user-select: none; user-select: none; }
+.canvas-area *:not(textarea):not(input) { -webkit-user-select: none; user-select: none; }
+html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; user-select: none !important; }
 .canvas-area::before { content: ""; position: fixed; width: 520px; height: 520px; right: -180px; top: 40px; border-radius: 50%; background: radial-gradient(circle, rgba(99,102,241,.12), transparent 65%); pointer-events: none; }
 .stage { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .edge-svg { position: absolute; left: 0; top: 0; z-index: 2; overflow: visible; }

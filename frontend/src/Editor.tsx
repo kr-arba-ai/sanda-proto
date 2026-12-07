@@ -911,6 +911,8 @@ export default function Editor({
     if (readonly || preview) return;
     e.stopPropagation();
     e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    document.documentElement.classList.add('is-dragging');
     const startX = e.clientX;
     const startY = e.clientY;
     const startW = node.w;
@@ -939,6 +941,7 @@ export default function Editor({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+          document.documentElement.classList.remove('is-dragging');
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -956,6 +959,8 @@ export default function Editor({
       setSelectedEdgeIds(connectingEdgeIdsFor(group.nodeIds));
     }
     if (readonly) return;
+    window.getSelection()?.removeAllRanges();
+    document.documentElement.classList.add('is-dragging');
     const starts = new Map<string, Pt>();
     group.nodeIds.forEach((id) => {
       const n = nodeMap.get(id);
@@ -989,6 +994,7 @@ export default function Editor({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+          document.documentElement.classList.remove('is-dragging');
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1033,6 +1039,8 @@ export default function Editor({
       setSelectedEdgeIds([]);
     }
     if (readonly) return;
+    window.getSelection()?.removeAllRanges();
+    document.documentElement.classList.add('is-dragging');
 
     const starts = new Map<string, Pt>();
     selectedNodeIds.includes(node.id)
@@ -1069,6 +1077,7 @@ export default function Editor({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+          document.documentElement.classList.remove('is-dragging');
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1091,6 +1100,8 @@ export default function Editor({
     // 팬(이동): 이동 도구, Space를 누른 상태, 또는 중간 버튼 드래그
     if (panMode || spaceRef.current || e.button === 1) {
       e.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      document.documentElement.classList.add('is-dragging');
       const startClient = { x: e.clientX, y: e.clientY };
       const startCam = { ...cameraRef.current };
       const onMove = (ev: PointerEvent) => {
@@ -1099,6 +1110,7 @@ export default function Editor({
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+          document.documentElement.classList.remove('is-dragging');
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -1119,6 +1131,8 @@ export default function Editor({
     let current = start;
     const shift = e.shiftKey;
     const prevSelection = [...selectedNodeIds];
+    window.getSelection()?.removeAllRanges();
+    document.documentElement.classList.add('is-dragging');
     const onMove = (ev: PointerEvent) => {
       current = worldCoordsFromClient(ev.clientX, ev.clientY);
       setDragSel({
@@ -1131,6 +1145,7 @@ export default function Editor({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+          document.documentElement.classList.remove('is-dragging');
       setDragSel(null);
       const rect = {
         x: Math.min(start.x, current.x),
