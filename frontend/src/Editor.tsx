@@ -3780,24 +3780,24 @@ export default function Editor({
                                     </button>
                                   )}
                                 </div>
-                                {idx < anim.path.nodeIds.length - 1 ? (
+                                {idx > 0 ? (
                                   <input
                                     className="anim-step-label-input"
-                                    aria-label={`${idx + 1}번째 구간 표시 텍스트`}
+                                    aria-label={`${idx}번째 구간 표시 텍스트`}
                                     placeholder="연결선 표시 텍스트"
-                                    value={anim.path.stepLabels?.[idx] || ''}
                                     disabled={readonly}
+                                    value={anim.path.stepLabels?.[idx - 1] || ''}
                                     onChange={(e) =>
                                       updateAnim(anim.id, (a) => {
                                         const arr = [...(a.path.stepLabels || [])];
-                                        while (arr.length <= idx) arr.push(null);
-                                        arr[idx] = e.target.value || null;
+                                        while (arr.length < idx) arr.push(null);
+                                        arr[idx - 1] = e.target.value || null;
                                         a.path.stepLabels = arr;
                                       })
                                     }
                                   />
                                 ) : (
-                                  <div className="anim-step-label-empty">마지막 단계</div>
+                                  <div className="anim-step-label-empty">첫 단계</div>
                                 )}
                               </div>
                             ))}
