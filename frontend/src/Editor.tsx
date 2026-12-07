@@ -33,10 +33,10 @@ function cleanDiagram(raw: any): DiagramData {
     title: String(n.title || '노드'),
     text: String(n.text || ''),
     url: String(n.url || ''),
-    x: Number(n.x || 80 + i * 30),
-    y: Number(n.y || 100 + i * 24),
-    w: Number(n.w || 220),
-    h: Number(n.h || 110),
+    x: Math.round(Number(n.x || 80 + i * 30)),
+    y: Math.round(Number(n.y || 100 + i * 24)),
+    w: Math.round(Number(n.w || 220)),
+    h: Math.round(Number(n.h || 110)),
     z: Number(n.z || i + 1),
     groupId: n.groupId ? String(n.groupId) : null,
     assetId: n.assetId || null,
@@ -752,7 +752,7 @@ export default function Editor({
     const ch = container?.clientHeight || 700;
     const cx = (cw / 2 - cam.x) / cam.zoom;
     const cy = (ch / 2 - cam.y) / cam.zoom;
-    return { x: cx - 110 + c * 26, y: cy - 56 + c * 24 };
+    return { x: Math.round(cx - 110 + c * 26), y: Math.round(cy - 56 + c * 24) };
   };
 
   const addNode = (type: NodeType, partial: Partial<DiagramNode> = {}) => {
@@ -790,6 +790,10 @@ export default function Editor({
       assetId: null,
       ...partial,
     };
+    node.x = Math.round(node.x);
+    node.y = Math.round(node.y);
+    node.w = Math.round(node.w);
+    node.h = Math.round(node.h);
     updateData((d) => {
       d.nodes.push(node);
     });
@@ -877,8 +881,8 @@ export default function Editor({
       }
       const dw = (ev.clientX - startX) / cameraRef.current.zoom;
       const dh = (ev.clientY - startY) / cameraRef.current.zoom;
-      const nw = Math.max(90, startW + dw);
-      const nh = Math.max(52, startH + dh);
+      const nw = Math.max(90, Math.round(startW + dw));
+      const nh = Math.max(52, Math.round(startH + dh));
       setData((prev) => {
         if (!prev) return prev;
         const next = cloneData(prev);
@@ -933,8 +937,8 @@ export default function Editor({
           if (origin) {
             const rawX = origin.x + dx;
             const rawY = origin.y + dy;
-            n.x = ev.ctrlKey ? rawX : Math.round(rawX / GRID_SIZE) * GRID_SIZE;
-            n.y = ev.ctrlKey ? rawY : Math.round(rawY / GRID_SIZE) * GRID_SIZE;
+            n.x = ev.ctrlKey ? Math.round(rawX) : Math.round(rawX / GRID_SIZE) * GRID_SIZE;
+            n.y = ev.ctrlKey ? Math.round(rawY) : Math.round(rawY / GRID_SIZE) * GRID_SIZE;
           }
         });
         return next;
@@ -1013,8 +1017,8 @@ export default function Editor({
           if (origin) {
             const rawX = origin.x + dx;
             const rawY = origin.y + dy;
-            n.x = ev.ctrlKey ? rawX : Math.round(rawX / GRID_SIZE) * GRID_SIZE;
-            n.y = ev.ctrlKey ? rawY : Math.round(rawY / GRID_SIZE) * GRID_SIZE;
+            n.x = ev.ctrlKey ? Math.round(rawX) : Math.round(rawX / GRID_SIZE) * GRID_SIZE;
+            n.y = ev.ctrlKey ? Math.round(rawY) : Math.round(rawY / GRID_SIZE) * GRID_SIZE;
           }
         });
         return next;
@@ -1847,7 +1851,13 @@ export default function Editor({
     updateData(
       (d) => {
         const n = d.nodes.find((x) => x.id === id);
-        if (n) Object.assign(n, partial);
+        if (n) {
+          Object.assign(n, partial);
+          n.x = Math.round(n.x);
+          n.y = Math.round(n.y);
+          n.w = Math.round(n.w);
+          n.h = Math.round(n.h);
+        }
       },
       { key: `node:${id}` },
     );
