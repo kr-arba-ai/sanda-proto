@@ -199,15 +199,21 @@ function polylineLength(points: Pt[]): number {
   return total;
 }
 
-/** 경로 중 노드 내부 구간을 제외한 바깥 구간들만 반환 (노드 안에 점선이 비치지 않게) */
-function routeRunsOutsideNodes(points: Pt[], nodes: DiagramNode[]): Pt[][] {
-  const runs: Pt[][] = [];
+/** 경로를 노드 바깥 구간과 노드 내부 구간으로 나눈다 (내부는 흐리게 표시) */
+function routeSegmentsByLocation(points: Pt[], nodes: DiagramNode[]): { outside: Pt[][]; inside: Pt[][] } {
+  const outside: Pt[][] = [];
+  const insideRuns: Pt[][] = [];
   let cur: Pt[] = [];
-  const inside = (p: Pt) =>
+  let curType: 'outside' | 'inside' | null = null;
+  const isInside = (p: Pt) =>
     nodes.some((n) => p.x > n.x - 3 && p.x < n.x + n.w + 3 && p.y > n.y - 3 && p.y < n.y + n.h + 3);
   const flush = () => {
-    if (cur.length >= 2) runs.push(cur);
+    if (cur.length >= 2) {
+      if (curType === 'inside') insideRuns.push(cur);
+      else outside.push(cur);
+    }
     cur = [];
+    curType = null;
   };
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
@@ -216,15 +222,16 @@ function routeRunsOutsideNodes(points: Pt[], nodes: DiagramNode[]): Pt[][] {
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
       const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-      if (inside(p)) {
-        flush();
-      } else if (cur.length === 0 || dist(cur[cur.length - 1], p) > 0.01) {
+      const type = isInside(p) ? 'inside' : 'outside';
+      if (curType && type !== curType) flush();
+      curType = type;
+      if (cur.length === 0 || dist(cur[cur.length - 1], p) > 0.01) {
         cur.push(p);
       }
     }
   }
   flush();
-  return runs;
+  return { outside, inside: insideRuns };
 }
 
 interface RouteInfo {
@@ -2077,12 +2084,12 @@ export default function Editor({
                   const anim = data.animations.find((a) => a.id === aid);
                   if (!route || !route.valid || !anim) return null;
                   const isCurrent = preview && currentAnim === aid;
-                  const runs = routeRunsOutsideNodes(route.points, data.nodes);
+                  const segs = routeSegmentsByLocation(route.points, data.nodes);
                   return (
                     <g key={aid}>
-                      {runs.map((run, ri) => (
+                      {segs.outside.map((run, ri) => (
                         <path
-                          key={`${aid}-run-${ri}`}
+                          key={`${aid}-out-${ri}`}
                           d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
                           fill="none"
                           stroke="url(#routeGrad)"
@@ -2091,7 +2098,20 @@ export default function Editor({
                           strokeLinecap="round"
                           opacity={preview ? (isCurrent ? 0.9 : 0.3) : 0.35}
                           className="anim-route"
-                          markerEnd={ri === runs.length - 1 ? 'url(#arrowTealHead)' : undefined}
+                          markerEnd={ri === segs.outside.length - 1 ? 'url(#arrowTealHead)' : undefined}
+                        />
+                      ))}
+                      {segs.inside.map((run, ri) => (
+                        <path
+                          key={`${aid}-in-${ri}`}
+                          d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
+                          fill="none"
+                          stroke="url(#routeGrad)"
+                          strokeWidth={isCurrent ? 2.6 : 1.8}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          opacity={preview ? (isCurrent ? 0.2 : 0.08) : 0.12}
+                          className="anim-route"
                         />
                       ))}
                     </g>
