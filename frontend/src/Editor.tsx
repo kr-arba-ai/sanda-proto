@@ -3198,24 +3198,6 @@ export default function Editor({
                   );
                 })}
 
-                <h4>프리뷰 속도</h4>
-                <p className="desc">단계 이동 속도는 프리뷰 컨트롤과 여기서 함께 조절됩니다.</p>
-                <div className="speed-group" aria-label="애니메이션 속도">
-                  {[0.5, 1, 1.5, 2].map((v) => (
-                    <button key={v} type="button" className={`speed-btn ${speed === v ? 'on' : ''}`} onClick={() => setSpeed(v)}>
-                      {v}×
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="btn teal sm"
-                  style={{ width: '100%', marginTop: 14 }}
-                  disabled={data.animations.length === 0}
-                  onClick={() => startPreview(data.animations.map((a) => a.id))}
-                >
-                  ▶ 전체 애니메이션 단계별 프리뷰
-                </button>
               </div>
             )}
           </aside>
