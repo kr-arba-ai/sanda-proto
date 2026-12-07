@@ -925,8 +925,10 @@ export default function Editor({
       }
       const dw = (ev.clientX - startX) / cameraRef.current.zoom;
       const dh = (ev.clientY - startY) / cameraRef.current.zoom;
-      const nw = Math.max(90, Math.round(startW + dw));
-      const nh = Math.max(52, Math.round(startH + dh));
+      const rawW = startW + dw;
+      const rawH = startH + dh;
+      const nw = Math.max(90, ev.ctrlKey ? Math.round(rawW) : Math.round(rawW / GRID_SIZE) * GRID_SIZE);
+      const nh = Math.max(52, ev.ctrlKey ? Math.round(rawH) : Math.round(rawH / GRID_SIZE) * GRID_SIZE);
       setData((prev) => {
         if (!prev) return prev;
         const next = cloneData(prev);
