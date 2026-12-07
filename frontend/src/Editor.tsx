@@ -1490,7 +1490,7 @@ export default function Editor({
     setPreviewAnimIds(validIds);
     setTravelDir(null);
     stepPhaseRef.current = 'forward';
-    setAutoPlay(true);
+    setAutoPlay(false);
     stepIdxRef.current = 0;
     setStepIdx(0);
     if (steps[0]) {
