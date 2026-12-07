@@ -165,6 +165,7 @@ fn init_db(conn: &Connection) -> Result<(), rusqlite::Error> {
             data TEXT NOT NULL DEFAULT '{}',
             created_by TEXT,
             sort_order INTEGER NOT NULL DEFAULT 0,
+            thumbnail_asset_id TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -201,6 +202,18 @@ fn init_db(conn: &Connection) -> Result<(), rusqlite::Error> {
                 &format!("ALTER TABLE {} ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0", table),
                 [],
             )?;
+        }
+    }
+    // 기존 DB 마이그레이션: 문서 썸네일 에셋 컬럼 추가
+    {
+        let mut stmt = conn.prepare("PRAGMA table_info(documents)")?;
+        let cols: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .filter_map(|r| r.ok())
+            .collect();
+        drop(stmt);
+        if !cols.iter().any(|c| c == "thumbnail_asset_id") {
+            conn.execute("ALTER TABLE documents ADD COLUMN thumbnail_asset_id TEXT", [])?;
         }
     }
     Ok(())
@@ -1042,7 +1055,8 @@ async fn remove_member(
 fn doc_summary(conn: &Connection, doc_id: &str, user_id: &str) -> Option<Value> {
     conn.query_row(
         "SELECT d.id, d.workspace_id, d.title, d.created_by, d.created_at, d.updated_at, d.sort_order,
-                (SELECT f.sort_order FROM favorites f WHERE f.user_id = ?2 AND f.kind = 'document' AND f.target_id = d.id) AS fav_sort
+                (SELECT f.sort_order FROM favorites f WHERE f.user_id = ?2 AND f.kind = 'document' AND f.target_id = d.id) AS fav_sort,
+                d.thumbnail_asset_id
          FROM documents d WHERE d.id = ?1",
         params![doc_id, user_id],
         |r| {
@@ -1056,6 +1070,7 @@ fn doc_summary(conn: &Connection, doc_id: &str, user_id: &str) -> Option<Value> 
                 "sort_order": r.get::<_, i64>(6)?,
                 "fav_sort_order": r.get::<_, Option<i64>>(7)?,
                 "is_favorite": r.get::<_, Option<i64>>(7)?.is_some(),
+                "thumbnail_asset_id": r.get::<_, Option<String>>(8)?,
             }))
         },
     )
@@ -1351,6 +1366,57 @@ async fn save_document(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct ThumbnailBody {
+    #[serde(default)]
+    asset_id: Option<String>,
+}
+
+async fn set_document_thumbnail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(doc_id): Path<String>,
+    Json(body): Json<ThumbnailBody>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers)?;
+    let (ws_id, asset_id) = {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+        let ws_id = document_workspace(&db, &doc_id)
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "문서를 찾을 수 없습니다"))?;
+        require_role(&db, &ws_id, &user.id, "editor")?;
+        if let Some(asset_id) = &body.asset_id {
+            if !asset_id.trim().is_empty() {
+                let ok: bool = db
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM assets WHERE id = ?1 AND workspace_id = ?2)",
+                        params![asset_id, ws_id],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(false);
+                if !ok {
+                    return Err(err(StatusCode::NOT_FOUND, "에셋을 찾을 수 없습니다"));
+                }
+            }
+        }
+        let asset_id = body.asset_id.as_deref().filter(|s| !s.trim().is_empty()).map(|s| s.to_string());
+        db.execute(
+            "UPDATE documents SET thumbnail_asset_id = ?1, updated_at = ?2 WHERE id = ?3",
+            params![asset_id, now(), doc_id],
+        )
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+        (ws_id, asset_id)
+    };
+    let _ = ws_id;
+    let payload = json!({
+        "type": "thumbnail", "docId": doc_id, "thumbnail_asset_id": asset_id,
+    })
+    .to_string();
+    broadcast_doc(&state, &doc_id, &payload, None);
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB 오류"))?;
+    let doc = doc_summary(&db, &doc_id, &user.id).ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "문서 조회 실패"))?;
+    Ok(Json(json!({ "document": doc })))
+}
+
 async fn delete_document(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1612,6 +1678,7 @@ async fn main() {
         .route("/api/workspaces/{id}/documents", get(list_documents).post(create_document))
         .route("/api/workspaces/{id}/documents/reorder", post(reorder_documents))
         .route("/api/documents/{id}", get(get_document).put(save_document).delete(delete_document))
+        .route("/api/documents/{id}/thumbnail", axum::routing::patch(set_document_thumbnail))
         .route("/api/documents/{id}/ws", get(doc_ws))
         .route("/api/assets", post(upload_asset))
         .route("/api/assets/{id}", get(get_asset))

@@ -160,6 +160,10 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .doc-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .doc-card:hover { border-color: #c7d2fe; transform: translateY(-4px); box-shadow: 0 20px 40px rgba(79,70,229,.14); }
 .doc-thumb { height: 154px; background: linear-gradient(150deg,#f5f7ff,#eef6ff); border-bottom: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); font-size: 13px; padding: 10px; }
+.doc-thumb.has-img { padding: 0; background: #fff; }
+.doc-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.doc-thumb-preview { width: 100%; height: 110px; object-fit: cover; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: block; }
+.doc-thumb-empty { height: 110px; border: 1.5px dashed #c3cad9; border-radius: 10px; display: grid; place-items: center; color: var(--muted); font-size: 13px; background: #f8fafc; }
 .doc-body { padding: 19px 21px 21px; }
 .doc-body h3 { margin: 0 0 6px; font-size: 16.5px; }
 .doc-body p { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.65; min-height: 21px; }

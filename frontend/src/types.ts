@@ -34,6 +34,7 @@ export interface DocSummary {
   sort_order?: number;
   fav_sort_order?: number | null;
   is_favorite?: boolean;
+  thumbnail_asset_id?: string | null;
 }
 
 export type NodeType = 'text' | 'image' | 'svg' | 'icon' | 'link';

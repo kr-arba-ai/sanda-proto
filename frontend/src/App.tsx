@@ -899,7 +899,10 @@ function DocumentsPage({
         setDragOverDocId(null);
       }}
     >
-      <div className="doc-thumb">
+      <div className={d.thumbnail_asset_id ? 'doc-thumb has-img' : 'doc-thumb'}>
+        {d.thumbnail_asset_id ? (
+          <img className="doc-thumb-img" src={`/api/assets/${d.thumbnail_asset_id}`} alt={d.title} />
+        ) : (
         <svg viewBox="0 0 280 110" width="230" aria-hidden="true">
           <rect x="14" y="38" width="62" height="30" rx="10" fill="#fff" stroke="#6366f1" />
           <text x="45" y="57" textAnchor="middle" fontSize="11" fill="#162033">시작</text>
@@ -911,6 +914,7 @@ function DocumentsPage({
           <text x="240" y="57" textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">완료</text>
           <path d="M76,50 L108,32 M76,56 L108,76 M184,30 L212,48 M184,80 C200,80 200,62 212,59" stroke="#94a3b8" fill="none" />
         </svg>
+        )}
       </div>
       <div className="doc-body">
         <h3>

@@ -115,6 +115,13 @@ export const api = {
   async deleteDocument(docId: string): Promise<void> {
     await request(`/api/documents/${docId}`, { method: 'DELETE' });
   },
+  async setDocumentThumbnail(docId: string, assetId: string | null): Promise<DocSummary> {
+    const data = await request<{ document: DocSummary }>(`/api/documents/${docId}/thumbnail`, {
+      method: 'PATCH',
+      body: JSON.stringify({ asset_id: assetId }),
+    });
+    return data.document;
+  },
   async uploadAsset(file: File, workspaceId: string, documentId?: string): Promise<{ id: string; url: string }> {
     const form = new FormData();
     form.append('file', file);

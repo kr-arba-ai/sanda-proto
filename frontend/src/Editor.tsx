@@ -448,6 +448,7 @@ export default function Editor({
   const [autoPlay, setAutoPlay] = useState(false);
   const [loopMode, setLoopMode] = useState<'stepRepeat' | 'repeat'>('repeat');
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(null);
   const [addStepAnimId, setAddStepAnimId] = useState<string | null>(null);
   const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
@@ -501,12 +502,16 @@ export default function Editor({
   const stepPhaseRef = useRef<'forward' | 'repeatBack' | 'repeatFwd'>('forward');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const inspectorFileRef = useRef<HTMLInputElement | null>(null);
+  const thumbFileRef = useRef<HTMLInputElement | null>(null);
   const animFileRefs = useRef(new Map<string, HTMLInputElement | null>());
   const counterRef = useRef(0);
   const canvasRef = useRef<HTMLElement | null>(null);
   const cameraRef = useRef(camera);
   const spaceRef = useRef(false);
   const fittedRef = useRef(false);
+  const nodeClipboardRef = useRef<{ nodes: DiagramNode[]; edges: DiagramEdge[]; groups: DiagramGroup[] } | null>(null);
+  const pasteCountRef = useRef(0);
+  const lastInternalPasteRef = useRef(0);
   useEffect(() => {
     cameraRef.current = camera;
   }, [camera]);
@@ -649,6 +654,7 @@ export default function Editor({
         const clean = cleanDiagram(res.data);
         setTitle(res.title);
         setRole(res.my_role);
+        setThumbnailAssetId(res.document.thumbnail_asset_id ?? null);
         setData(clean);
         latestRef.current = clean;
         lastSavedJsonRef.current = JSON.stringify({ title: res.title, data: clean });
@@ -665,6 +671,8 @@ export default function Editor({
             const msg = JSON.parse(String(ev.data));
             if (msg.type === 'presence') {
               setPresence(Number(msg.count || 1));
+            } else if (msg.type === 'thumbnail') {
+              setThumbnailAssetId(msg.thumbnail_asset_id ?? null);
             } else if (msg.type === 'doc' && msg.data && latestRef.current) {
               const incoming = cleanDiagram(msg.data);
               if (JSON.stringify(incoming) !== JSON.stringify(latestRef.current)) {
@@ -883,6 +891,35 @@ export default function Editor({
       window.alert(e instanceof Error ? e.message : '이미지 업로드 실패');
       return null;
     }
+  };
+
+  // 문서 썸네일: 이미지/SVG 파일 또는 붙여넣은 SVG 텍스트를 에셋으로 올려 문서에 지정한다
+  const setThumbnail = async (assetId: string | null) => {
+    if (readonly) return;
+    try {
+      const doc = await api.setDocumentThumbnail(docId, assetId);
+      setThumbnailAssetId(doc.thumbnail_asset_id ?? assetId);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '썸네일 저장 실패');
+    }
+  };
+
+  const applyThumbnailFile = async (file: File) => {
+    if (readonly) return;
+    const isSvg = file.type.startsWith('image/svg') || file.name.toLowerCase().endsWith('.svg');
+    if (!isSvg && !file.type.startsWith('image/')) {
+      window.alert('이미지 또는 SVG 파일만 썸네일로 사용할 수 있습니다.');
+      return;
+    }
+    const id = await uploadImageFile(file);
+    if (id) await setThumbnail(id);
+  };
+
+  const applyThumbnailSvgText = async (text: string) => {
+    if (readonly) return;
+    const file = new File([sanitizeSvg(text)], 'thumbnail.svg', { type: 'image/svg+xml' });
+    const id = await uploadImageFile(file);
+    if (id) await setThumbnail(id);
   };
 
   // 붙여넣은 파일: 이미지/SVG 노드가 선택돼 있으면 그 노드에 적용하고, 아니면 새 노드로 만든다
@@ -1232,6 +1269,66 @@ export default function Editor({
     setSelectedEdgeIds([]);
   };
 
+  // 노드 복사/붙여넣기: 선택된 노드와 그 사이 연결선, 통째로 복사된 그룹을 내부 클립보드에 보관한다
+  const snapshotSelection = () => {
+    if (!data || selectedNodes.length === 0) return null;
+    const ids = new Set(selectedNodeIds);
+    const nodes = JSON.parse(JSON.stringify(selectedNodes)) as DiagramNode[];
+    const edges = (data.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => ({ ...e }));
+    const groups = (data.groups || [])
+      .filter((g) => g.nodeIds.length > 0 && g.nodeIds.every((id) => ids.has(id)))
+      .map((g) => ({ ...g, nodeIds: [...g.nodeIds] }));
+    return { nodes, edges, groups };
+  };
+
+  const copySelection = () => {
+    const snap = snapshotSelection();
+    if (!snap) return false;
+    nodeClipboardRef.current = snap;
+    pasteCountRef.current = 0;
+    return true;
+  };
+
+  const pasteSnapshot = (snap: { nodes: DiagramNode[]; edges: DiagramEdge[]; groups: DiagramGroup[] }, offsetStep: number) => {
+    const off = 26 * offsetStep;
+    const idMap = new Map<string, string>();
+    const groupIdMap = new Map<string, string>();
+    snap.groups.forEach((g) => groupIdMap.set(g.id, uid()));
+    const newNodes = snap.nodes.map((n) => {
+      const id = uid();
+      idMap.set(n.id, id);
+      return { ...n, id, x: n.x + off, y: n.y + off, groupId: n.groupId ? groupIdMap.get(n.groupId) || null : null };
+    });
+    const newGroups = snap.groups.map((g) => ({
+      ...g,
+      id: groupIdMap.get(g.id) || uid(),
+      nodeIds: g.nodeIds.map((nid) => idMap.get(nid) || nid),
+    }));
+    const newEdges = snap.edges.map((e) => ({
+      ...e,
+      id: uid(),
+      source: idMap.get(e.source) || e.source,
+      target: idMap.get(e.target) || e.target,
+    }));
+    updateData((d) => {
+      d.nodes.push(...newNodes);
+      d.edges.push(...newEdges);
+      d.groups.push(...newGroups);
+    });
+    setSelectedNodeIds(newNodes.map((n) => n.id));
+    setSelectedEdgeIds([]);
+    return newNodes;
+  };
+
+  const pasteClipboard = () => {
+    const snap = nodeClipboardRef.current;
+    if (!snap || readonly || preview) return false;
+    pasteCountRef.current += 1;
+    pasteSnapshot(snap, pasteCountRef.current);
+    lastInternalPasteRef.current = Date.now();
+    return true;
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -1246,6 +1343,21 @@ export default function Editor({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (selectedNodeIds.length > 0 && copySelection()) e.preventDefault();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+        if (!readonly && selectedNodeIds.length > 0 && copySelection()) {
+          e.preventDefault();
+          deleteSelection();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        if (!readonly && nodeClipboardRef.current && pasteClipboard()) e.preventDefault();
         return;
       }
       if (e.key === 'Escape' && addStepAnimId) {
@@ -1266,11 +1378,9 @@ export default function Editor({
 
   const duplicateSelection = () => {
     if (readonly || selectedNodes.length === 0) return;
-    const copies = selectedNodes.map((n) => ({ ...n, id: uid(), x: n.x + 26, y: n.y + 26, groupId: null }));
-    updateData((d) => {
-      d.nodes.push(...copies);
-    });
-    setSelectedNodeIds(copies.map((n) => n.id));
+    const snap = snapshotSelection();
+    if (!snap) return;
+    pasteSnapshot(snap, 1);
   };
 
   const applyZOrder = (mode: 'front' | 'back' | 'forward' | 'backward') => {
@@ -2093,6 +2203,8 @@ export default function Editor({
       if (preview || readonly) return;
       const target = e.target as HTMLElement | null;
       if (target && typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      // 내부 클립보드(노드 복사)로 붙여넣은 직후에는 OS 클립보드 붙여넣기를 중복 처리하지 않는다
+      if (Date.now() - lastInternalPasteRef.current < 1000) return;
       const files = Array.from(e.clipboardData?.files || []);
       if (files.length > 0) {
         e.preventDefault();
@@ -2701,7 +2813,7 @@ export default function Editor({
                   ? pendingSource
                     ? '연결할 대상 노드를 클릭하세요'
                     : '연결 시작 노드를 클릭하세요'
-                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 격자 이동(Ctrl+드래그 자유) · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소'}
+                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 격자 이동(Ctrl+드래그 자유) · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소 · Ctrl+C 복사 · Ctrl+V 붙여넣기 · Ctrl+X 잘라내기'}
               </div>
             </>
           )}
@@ -2716,6 +2828,71 @@ export default function Editor({
 
             {tab === 'props' ? (
               <div className="insp-body">
+                <h4 style={{ marginTop: 0 }}>문서 썸네일</h4>
+                {thumbnailAssetId ? (
+                  <img className="doc-thumb-preview" src={`/api/assets/${thumbnailAssetId}`} alt="문서 썸네일" />
+                ) : (
+                  <div className="doc-thumb-empty">썸네일 없음</div>
+                )}
+                <div
+                  className="paste-zone"
+                  style={{ marginTop: 8 }}
+                  tabIndex={0}
+                  aria-label="문서 썸네일 붙여넣기 영역"
+                  onPaste={async (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (readonly) return;
+                    const f = e.clipboardData.files?.[0];
+                    if (f) {
+                      await applyThumbnailFile(f);
+                      return;
+                    }
+                    const text = e.clipboardData.getData('text/plain') || '';
+                    if (/^\s*<svg[\s>]/i.test(text)) await applyThumbnailSvgText(text);
+                  }}
+                  onDragOver={(e) => {
+                    if (!readonly) e.preventDefault();
+                  }}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (readonly) return;
+                    const f = e.dataTransfer.files?.[0];
+                    if (f) await applyThumbnailFile(f);
+                  }}
+                >
+                  <span className="paste-zone-text">여기를 클릭해 포커스한 뒤 Ctrl+V 붙여넣기</span>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={readonly}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      thumbFileRef.current?.click();
+                    }}
+                  >
+                    파일에서 가져오기
+                  </button>
+                </div>
+                <input
+                  ref={thumbFileRef}
+                  type="file"
+                  className="hidden"
+                  accept="image/*,.svg"
+                  disabled={readonly}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void applyThumbnailFile(f);
+                  }}
+                />
+                {thumbnailAssetId && (
+                  <button type="button" className="btn danger sm" style={{ width: '100%', marginTop: 8 }} disabled={readonly} onClick={() => void setThumbnail(null)}>
+                    썸네일 제거
+                  </button>
+                )}
+                <p className="desc" style={{ marginTop: 8 }}>문서 목록 카드에 표시됩니다. 이미지나 SVG를 붙여넣거나 파일에서 가져올 수 있습니다.</p>
                 {selectedNodes.length > 0 && selectedEdgeIds.length > 0 && (
                   <div className="group-info" style={{ marginBottom: 16 }}>
                     <b>노드 {selectedNodes.length} · 연결선 {selectedEdgeIds.length} 선택됨</b>
