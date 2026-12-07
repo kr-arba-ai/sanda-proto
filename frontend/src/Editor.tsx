@@ -483,6 +483,7 @@ export default function Editor({
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [editIconAnimId, setEditIconAnimId] = useState<string | null>(null);
+  const [editTargetNodeId, setEditTargetNodeId] = useState<string | null>(null);
   const [editActiveSeg, setEditActiveSeg] = useState<{ animId: string; segIdx: number } | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [isMoving, setIsMoving] = useState(false);
@@ -1874,6 +1875,7 @@ export default function Editor({
     }
     cancelAnim();
     setEditIconAnimId(null);
+    setEditTargetNodeId(null);
     setEditActiveSeg(null);
     const steps = buildSteps(validIds);
     stepsRef.current = steps;
@@ -1904,6 +1906,7 @@ export default function Editor({
     const target = Math.max(0, Math.min(route.centers.length - 1, idx));
     const token = ++animTokenRef.current;
     setEditIconAnimId(animId);
+    setEditTargetNodeId(a.path.nodeIds[target] || null);
     setEditActiveSeg(target > 0 ? { animId, segIdx: target - 1 } : null);
     const startCenter = target > 0 ? route.centers[target - 1] : route.centers[0];
     iconPosRef.current = startCenter;
@@ -1913,6 +1916,7 @@ export default function Editor({
       window.setTimeout(() => {
         if (token !== animTokenRef.current) return;
         setEditIconAnimId(null);
+        setEditTargetNodeId(null);
         setEditActiveSeg(null);
         setIconPos(null);
         iconPosRef.current = null;
@@ -2398,6 +2402,8 @@ export default function Editor({
   };
 
   const currentAnim = previewSteps[stepIdx]?.animId;
+  // 애니메이션 동작 중인 노드(프리뷰 단계 노드 / 편집 재생 목표 노드)를 강조한다
+  const animActiveNodeId = preview ? previewSteps[stepIdx]?.nodeId : editTargetNodeId;
   // 이동 중이 아닐 때는 아이콘 방향을 다음 이동 방향에 맞춘다
   const displayDir = ((): 'forward' | 'backward' | null => {
     if (isMoving && travelDir) {
@@ -3030,7 +3036,7 @@ export default function Editor({
                 <div
                   key={node.id}
                   data-node-id={node.id}
-                  className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${readonly ? 'readonly' : ''}`}
+                  className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${animActiveNodeId === node.id ? 'anim-active' : ''} ${readonly ? 'readonly' : ''}`}
                   style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: 10 + node.z }}
                   onPointerDown={(e) => handleNodePointerDown(e, node)}
                   onDoubleClick={(e) => {
