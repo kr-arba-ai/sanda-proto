@@ -450,6 +450,7 @@ export default function Editor({
   const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
+  const [editIconAnimId, setEditIconAnimId] = useState<string | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [isMoving, setIsMoving] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -1778,6 +1779,7 @@ export default function Editor({
       return;
     }
     cancelAnim();
+    setEditIconAnimId(null);
     const steps = buildSteps(validIds);
     stepsRef.current = steps;
     setPreviewSteps(steps);
@@ -1796,13 +1798,78 @@ export default function Editor({
     setPreview(true);
   };
 
-  // 편집 화면의 단계 칩 클릭 시 해당 애니메이션을 그 단계까지 재생해 보여준다
+  // 편집 화면의 단계 칩 클릭 시 프리뷰 모드로 들어가지 않고, 편집 캔버스에서 그 단계까지 애니메이션을 재생해 보여준다
   const previewToStep = (animId: string, idx: number) => {
-    if (!data) return;
+    if (!data || preview) return;
     const a = data.animations.find((x) => x.id === animId);
-    if (!a || !buildRoute(a, data).valid) return;
-    startPreview([animId]);
-    if (idx > 0) manualStep(idx);
+    if (!a) return;
+    const route = buildRoute(a, data);
+    if (!route.valid || route.centers.length === 0) return;
+    const target = Math.max(0, Math.min(route.centers.length - 1, idx));
+    const token = ++animTokenRef.current;
+    setEditIconAnimId(animId);
+    iconPosRef.current = route.centers[0];
+    setIconPos(route.centers[0]);
+    setIsMoving(false);
+    const finish = () => {
+      window.setTimeout(() => {
+        if (token !== animTokenRef.current) return;
+        setEditIconAnimId(null);
+        setIconPos(null);
+        iconPosRef.current = null;
+      }, 650);
+    };
+    if (target === 0) {
+      setTravelDir(null);
+      finish();
+      return;
+    }
+    // 연결선이 없는 구간이 섞여 있으면 직선으로 이동하지 않고 끊어서 순간이동한다
+    if (route.segmentHasEdge.slice(0, target).some((h) => !h)) {
+      setTravelDir(null);
+      iconPosRef.current = route.centers[target];
+      setIconPos(route.centers[target]);
+      finish();
+      return;
+    }
+    const travel = route.points.slice(0, route.stepIndices[target] + 1);
+    if (travel.length < 2) {
+      finish();
+      return;
+    }
+    const from = route.centers[0];
+    const to = route.centers[target];
+    setTravelDir(
+      Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) ? (to.x < from.x ? 'backward' : 'forward') : 'forward',
+    );
+    const effective = speed * (a.speed || 1);
+    const duration = Math.max(420, Math.min(1800, (polylineLength(travel) * 2.8) / Math.max(0.1, effective)));
+    let startedAt: number | null = null;
+    const frame = (ts: number) => {
+      if (token !== animTokenRef.current) return;
+      if (!startedAt) startedAt = ts;
+      const t = Math.min(1, (ts - startedAt) / duration);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const p = pointAlongPolyline(travel, eased);
+      iconPosRef.current = p;
+      setIconPos(p);
+      if (t < 1) requestAnimationFrame(frame);
+      else {
+        iconPosRef.current = to;
+        setIconPos(to);
+        setIsMoving(false);
+        finish();
+      }
+    };
+    setIsMoving(true);
+    requestAnimationFrame(frame);
+    window.setTimeout(() => {
+      if (token !== animTokenRef.current) return;
+      iconPosRef.current = to;
+      setIconPos(to);
+      setIsMoving(false);
+      finish();
+    }, duration + 80);
   };
 
   const exitPreview = () => {
@@ -2863,16 +2930,16 @@ export default function Editor({
               )}
 
               {/* 이동 아이콘 */}
-              {preview && iconPos && (
+              {(preview || editIconAnimId) && iconPos && (
                 <div
                   className="moving-icon"
                   data-export-exclude="true"
-                  style={{ left: iconPos.x, top: iconPos.y }}
-                  onClick={() => manualStep(stepIdx + 1)}
-                  title="다음 단계"
+                  style={{ left: iconPos.x, top: iconPos.y, pointerEvents: preview ? 'auto' : 'none' }}
+                  onClick={() => { if (preview) manualStep(stepIdx + 1); }}
+                  title={preview ? '다음 단계' : undefined}
                 >
                   {(() => {
-                    const mv = data.animations.find((a) => a.id === previewSteps[stepIdx]?.animId)?.moving;
+                    const mv = data.animations.find((a) => a.id === (preview ? previewSteps[stepIdx]?.animId : editIconAnimId))?.moving;
                     if (mv?.kind === 'image' && mv.assetId) {
                       return <img src={`/api/assets/${mv.assetId}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />;
                     }
