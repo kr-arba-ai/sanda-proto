@@ -95,7 +95,8 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .auth-feats ul { margin: 0; padding: 0; display: grid; gap: 11px; }
 .auth-feats li { list-style: none; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; padding: 13px 16px; font-size: 14px; display: flex; gap: 11px; align-items: center; backdrop-filter: blur(8px); }
 .feat-ic { width: 28px; height: 28px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 14px; background: rgba(255,255,255,.18); }
-.auth-visual { margin-top: auto; padding-top: 36px; max-width: 500px; }
+.auth-visual { margin-top: auto; padding-top: 36px; max-width: 500px; width: 100%; }
+.auth-visual svg { width: 100%; height: auto; display: block; }
 .auth-side { background: linear-gradient(180deg, #ffffff, #f6f7fc); display: flex; align-items: center; justify-content: center; padding: 48px 24px 60px; }
 .auth-card { width: min(400px, 100%); }
 .auth-card h2 { font-size: 27px; margin: 0 0 8px; font-weight: 850; }

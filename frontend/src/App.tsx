@@ -260,34 +260,84 @@ function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
           </ul>
         </div>
         <div className="auth-visual">
-          <svg viewBox="0 0 460 112" width="100%" aria-hidden="true">
+          <svg viewBox="0 0 470 196" width="100%" aria-hidden="true">
             <defs>
-              <marker id="bh" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#a5b4fc" /></marker>
-              <marker id="bhT" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#5eead4" /></marker>
+              <marker id="bh" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1,1 L9,5 L1,9 Z" fill="#a5b4fc" /></marker>
+              <marker id="bhRev" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9 Z" fill="#a5b4fc" /></marker>
+              <marker id="bhT" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1,1 L9,5 L1,9 Z" fill="#5eead4" /></marker>
               <linearGradient id="brandNode" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0" stopColor="#ffffff" stopOpacity=".22" />
                 <stop offset="1" stopColor="#ffffff" stopOpacity=".08" />
               </linearGradient>
+              <linearGradient id="gradMainIndigo" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#818cf8" />
+                <stop offset="0.55" stopColor="#6366f1" />
+                <stop offset="1" stopColor="#8b5cf6" />
+              </linearGradient>
+              <linearGradient id="gradMainTeal" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#2dd4bf" />
+                <stop offset="1" stopColor="#0d9488" />
+              </linearGradient>
+              <filter id="mainShadow" x="-40%" y="-40%" width="180%" height="180%">
+                <feDropShadow dx="0" dy="5" stdDeviation="6" floodColor="#1e1b4b" floodOpacity="0.35" />
+              </filter>
+              <path id="mainFlowPath" d="M90,107 C104,107 106,76 118,76 L250,76 C296,76 308,104 334,104" fill="none" stroke="none" />
             </defs>
-            <g className="float-a">
-              <rect x="6" y="36" width="96" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc" />
-              <text x="54" y="62" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">시작</text>
+
+            {/* 그룹 상자 */}
+            <rect x="104" y="10" width="148" height="178" rx="18" fill="rgba(255,255,255,.06)" stroke="#818cf8" strokeWidth="1.6" strokeDasharray="7 5" />
+
+            {/* 연결선: 시작 → 로그인 → 성공 (움직이는 신호 경로) */}
+            <path d="M90,107 C104,107 106,76 118,76" stroke="url(#gradMainTeal)" strokeWidth="2.5" strokeDasharray="5 4" fill="none" markerEnd="url(#bhT)" />
+            <path d="M250,76 C296,76 308,104 334,104" stroke="url(#gradMainTeal)" strokeWidth="2.5" strokeDasharray="5 4" fill="none" markerEnd="url(#bhT)" />
+            {/* 로그인 ↔ 회원가입 양방향 */}
+            <path d="M184,104 L184,124" stroke="#a5b4fc" strokeWidth="2.5" markerStart="url(#bhRev)" markerEnd="url(#bh)" />
+            {/* 회원가입 → 성공 */}
+            <path d="M250,152 C292,152 306,120 334,112" stroke="#a5b4fc" strokeWidth="2" strokeDasharray="5 4" fill="none" markerEnd="url(#bh)" />
+
+            <g className="float-a" filter="url(#mainShadow)">
+              <rect x="6" y="88" width="84" height="38" rx="19" fill="#141b2d" stroke="rgba(255,255,255,.35)" />
+              <circle cx="24" cy="107" r="4" fill="#2dd4bf" />
+              <text x="58" y="112" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="800">시작</text>
             </g>
-            <g className="float-b">
-              <rect x="172" y="16" width="122" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc" />
-              <text x="233" y="42" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">로그인 화면</text>
+
+            <g className="float-b" filter="url(#mainShadow)">
+              <rect x="118" y="18" width="98" height="22" rx="11" fill="#eef2ff" />
+              <text x="167" y="33" textAnchor="middle" fill="#4338ca" fontSize="11.5" fontWeight="800">그룹 · 인증 흐름</text>
+              <rect x="118" y="48" width="132" height="56" rx="13" fill="url(#brandNode)" stroke="#c7d2fe" />
+              <rect x="130" y="62" width="28" height="28" rx="9" fill="url(#gradMainIndigo)" />
+              <text x="144" y="81" textAnchor="middle" fill="#fff" fontSize="13" fontWeight="900">▣</text>
+              <text x="166" y="70" fill="#fff" fontSize="13.5" fontWeight="800">로그인 화면</text>
+              <text x="166" y="90" fill="#c7d2fe" fontSize="10">아이디 · 비밀번호</text>
             </g>
-            <g className="float-c">
-              <rect x="172" y="70" width="122" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc" />
-              <text x="233" y="96" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">회원가입</text>
+
+            <g className="float-c" filter="url(#mainShadow)">
+              <rect x="118" y="124" width="132" height="56" rx="13" fill="url(#brandNode)" stroke="#c7d2fe" />
+              <rect x="130" y="138" width="28" height="28" rx="9" fill="url(#gradMainTeal)" />
+              <text x="144" y="157" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="900">★</text>
+              <text x="166" y="146" fill="#fff" fontSize="13.5" fontWeight="800">회원가입</text>
+              <text x="166" y="166" fill="#c7d2fe" fontSize="10">신규 사용자</text>
             </g>
-            <g className="float-b">
-              <rect x="352" y="36" width="104" height="42" rx="12" fill="#fff" />
-              <text x="404" y="62" textAnchor="middle" fill="#3730a3" fontSize="14" fontWeight="800">성공 페이지</text>
+
+            <g className="float-b" filter="url(#mainShadow)">
+              <rect x="334" y="76" width="128" height="56" rx="13" fill="url(#gradMainIndigo)" />
+              <circle cx="356" cy="104" r="11" fill="rgba(255,255,255,.25)" />
+              <path d="M350,104 L355,109 L363,99" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+              <text x="374" y="100" fill="#fff" fontSize="14" fontWeight="800">성공 페이지</text>
+              <text x="374" y="120" fill="#e0e7ff" fontSize="10.5">로그인 완료</text>
             </g>
-            <path d="M102,55 L172,39" stroke="#a5b4fc" strokeWidth="2" markerEnd="url(#bh)" />
-            <path d="M102,59 L172,91" stroke="#a5b4fc" strokeWidth="2" markerEnd="url(#bh)" />
-            <path d="M294,91 C332,91 332,57 352,57" stroke="#5eead4" strokeWidth="2" strokeDasharray="5 4" fill="none" markerEnd="url(#bhT)" />
+
+            {/* 신호 아이콘: 시작 → 로그인 → 성공 경로를 따라 이동 */}
+            <g>
+              <circle r="10" fill="none" stroke="#2dd4bf" strokeWidth="2" opacity="0.7">
+                <animate attributeName="r" values="10;20" dur="1.6s" repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.7;0" dur="1.6s" repeatCount="indefinite" />
+              </circle>
+              <circle r="7" fill="url(#gradMainTeal)" stroke="#fff" strokeWidth="2.5" />
+              <animateMotion dur="3.6s" repeatCount="indefinite">
+                <mpath href="#mainFlowPath" />
+              </animateMotion>
+            </g>
           </svg>
         </div>
       </div>
