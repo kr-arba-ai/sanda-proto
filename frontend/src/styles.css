@@ -153,6 +153,10 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .list-section-title + .ws-grid, .list-section-title + .doc-grid { margin-top: 16px; }
 .fav-toggle { font-size: 15px; line-height: 1; }
 .fav-toggle.on { color: #d97706; border-color: #fde68a; background: #fffbeb; }
+.drag-grip { cursor: grab; color: #98a2b3; margin-right: 6px; user-select: none; -webkit-user-select: none; font-size: 13px; line-height: 1; vertical-align: middle; }
+.drag-grip:active { cursor: grabbing; }
+.ws-card.dragging, .doc-card.dragging { opacity: .45; }
+.ws-card.drag-over, .doc-card.drag-over { outline: 2px solid var(--primary); outline-offset: 2px; }
 .doc-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .doc-card:hover { border-color: #c7d2fe; transform: translateY(-4px); box-shadow: 0 20px 40px rgba(79,70,229,.14); }
 .doc-thumb { height: 154px; background: linear-gradient(150deg,#f5f7ff,#eef6ff); border-bottom: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); font-size: 13px; padding: 10px; }

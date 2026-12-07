@@ -442,24 +442,86 @@ function WorkspacesPage({ user, onEnter, onLogout }: { user: User; onEnter: (ws:
     }
   };
 
-  const moveWs = async (arr: Workspace[], idx: number, dir: -1 | 1, isFavSection: boolean) => {
+  const [dragWsId, setDragWsId] = useState<string | null>(null);
+  const [dragWsFav, setDragWsFav] = useState<boolean | null>(null);
+  const [dragOverWsId, setDragOverWsId] = useState<string | null>(null);
+
+  const applyWsOrder = (ids: string[], isFavSection: boolean) => {
+    setList((prev) => {
+      const byId = new Map(prev.map((w) => [w.id, w]));
+      const section = ids.map((id) => byId.get(id)).filter((w): w is Workspace => Boolean(w));
+      const rest = prev.filter((w) => (isFavSection ? !w.is_favorite : w.is_favorite));
+      const ordered = isFavSection ? section.map((w, i) => ({ ...w, fav_sort_order: i })) : section;
+      return isFavSection ? [...ordered, ...rest] : [...rest, ...ordered];
+    });
+  };
+
+  const persistWsOrder = async (ids: string[], isFavSection: boolean) => {
+    try {
+      if (isFavSection) await api.reorderFavorites('workspace', ids);
+      else await api.reorderWorkspaces(ids);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '순서 변경 실패');
+      void load();
+    }
+  };
+
+  const moveWs = (arr: Workspace[], idx: number, dir: -1 | 1, isFavSection: boolean) => {
     const j = idx + dir;
     if (j < 0 || j >= arr.length) return;
     const ids = arr.map((w) => w.id);
     [ids[idx], ids[j]] = [ids[j], ids[idx]];
-    try {
-      if (isFavSection) await api.reorderFavorites('workspace', ids);
-      else await api.reorderWorkspaces(ids);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '순서 변경 실패');
-    }
+    applyWsOrder(ids, isFavSection);
+    void persistWsOrder(ids, isFavSection);
+  };
+
+  const reorderWsByDrag = (arr: Workspace[], fromId: string, toId: string, isFavSection: boolean) => {
+    const ids = arr.map((w) => w.id).filter((id) => id !== fromId);
+    const targetIdx = ids.indexOf(toId);
+    if (targetIdx < 0) return;
+    ids.splice(targetIdx, 0, fromId);
+    applyWsOrder(ids, isFavSection);
+    void persistWsOrder(ids, isFavSection);
   };
 
   const renderWsCard = (ws: Workspace, arr: Workspace[], idx: number, isFavSection: boolean) => (
-    <article className="ws-card" key={ws.id}>
+    <article
+      className={`ws-card${dragWsId === ws.id ? ' dragging' : ''}${dragOverWsId === ws.id && dragWsId !== ws.id ? ' drag-over' : ''}`}
+      key={ws.id}
+      onDragOver={(e) => {
+        if (dragWsId && dragWsId !== ws.id && dragWsFav === isFavSection) {
+          e.preventDefault();
+          setDragOverWsId(ws.id);
+        }
+      }}
+      onDragLeave={() => { if (dragOverWsId === ws.id) setDragOverWsId(null); }}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (dragWsId && dragWsId !== ws.id && dragWsFav === isFavSection) {
+          reorderWsByDrag(arr, dragWsId, ws.id, isFavSection);
+        }
+        setDragWsId(null);
+        setDragWsFav(null);
+        setDragOverWsId(null);
+      }}
+    >
       <div className={`ws-icon ${idx % 3 === 1 ? 'teal' : idx % 3 === 2 ? 'amber' : ''}`}>{ws.my_role === 'owner' ? '▣' : '⬡'}</div>
       <h3>
+        <span
+          className="drag-grip"
+          draggable
+          title="드래그하여 순서 변경"
+          aria-label="드래그하여 순서 변경"
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move';
+            try { e.dataTransfer.setData('text/plain', ws.id); } catch { /* noop */ }
+            setDragWsId(ws.id);
+            setDragWsFav(isFavSection);
+          }}
+          onDragEnd={() => { setDragWsId(null); setDragWsFav(null); setDragOverWsId(null); }}
+        >
+          ⠿
+        </span>
         {ws.name}
         <span className={`role-badge ${ws.my_role === 'viewer' ? 'viewer' : ''}`}>
           {ws.my_role === 'owner' ? '소유자' : ws.my_role === 'editor' ? '편집자' : '뷰어'}
@@ -480,8 +542,8 @@ function WorkspacesPage({ user, onEnter, onLogout }: { user: User; onEnter: (ws:
         >
           {ws.is_favorite ? '★' : '☆'}
         </button>
-        <button type="button" className="btn ghost" title="위로 이동" aria-label="위로 이동" disabled={idx === 0} onClick={() => void moveWs(arr, idx, -1, isFavSection)}>↑</button>
-        <button type="button" className="btn ghost" title="아래로 이동" aria-label="아래로 이동" disabled={idx === arr.length - 1} onClick={() => void moveWs(arr, idx, 1, isFavSection)}>↓</button>
+        <button type="button" className="btn ghost" title="왼쪽으로 이동" aria-label="왼쪽으로 이동" disabled={idx === 0} onClick={() => moveWs(arr, idx, -1, isFavSection)}>←</button>
+        <button type="button" className="btn ghost" title="오른쪽으로 이동" aria-label="오른쪽으로 이동" disabled={idx === arr.length - 1} onClick={() => moveWs(arr, idx, 1, isFavSection)}>→</button>
         <button type="button" className="btn primary" onClick={() => onEnter(ws)}>진입</button>
         {ws.my_role === 'owner' && (
           <button type="button" className="btn ghost" onClick={() => setShareWs(ws)}>공유</button>
@@ -774,22 +836,69 @@ function DocumentsPage({
     }
   };
 
-  const moveDoc = async (arr: DocSummary[], idx: number, dir: -1 | 1, isFavSection: boolean) => {
+  const [dragDocId, setDragDocId] = useState<string | null>(null);
+  const [dragDocFav, setDragDocFav] = useState<boolean | null>(null);
+  const [dragOverDocId, setDragOverDocId] = useState<string | null>(null);
+
+  const applyDocOrder = (ids: string[], isFavSection: boolean) => {
+    setDocs((prev) => {
+      const byId = new Map(prev.map((d) => [d.id, d]));
+      const section = ids.map((id) => byId.get(id)).filter((d): d is DocSummary => Boolean(d));
+      const rest = prev.filter((d) => (isFavSection ? !d.is_favorite : d.is_favorite));
+      const ordered = isFavSection ? section.map((d, i) => ({ ...d, fav_sort_order: i })) : section;
+      return isFavSection ? [...ordered, ...rest] : [...rest, ...ordered];
+    });
+  };
+
+  const persistDocOrder = async (ids: string[], isFavSection: boolean) => {
+    try {
+      if (isFavSection) await api.reorderFavorites('document', ids);
+      else await api.reorderDocuments(workspace.id, ids);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '순서 변경 실패');
+      void load();
+    }
+  };
+
+  const moveDoc = (arr: DocSummary[], idx: number, dir: -1 | 1, isFavSection: boolean) => {
     const j = idx + dir;
     if (j < 0 || j >= arr.length) return;
     const ids = arr.map((x) => x.id);
     [ids[idx], ids[j]] = [ids[j], ids[idx]];
-    try {
-      if (isFavSection) await api.reorderFavorites('document', ids);
-      else await api.reorderDocuments(workspace.id, ids);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '순서 변경 실패');
-    }
+    applyDocOrder(ids, isFavSection);
+    void persistDocOrder(ids, isFavSection);
+  };
+
+  const reorderDocByDrag = (arr: DocSummary[], fromId: string, toId: string, isFavSection: boolean) => {
+    const ids = arr.map((x) => x.id).filter((id) => id !== fromId);
+    const targetIdx = ids.indexOf(toId);
+    if (targetIdx < 0) return;
+    ids.splice(targetIdx, 0, fromId);
+    applyDocOrder(ids, isFavSection);
+    void persistDocOrder(ids, isFavSection);
   };
 
   const renderDocCard = (d: DocSummary, arr: DocSummary[], idx: number, isFavSection: boolean) => (
-    <article className="doc-card" key={d.id}>
+    <article
+      className={`doc-card${dragDocId === d.id ? ' dragging' : ''}${dragOverDocId === d.id && dragDocId !== d.id ? ' drag-over' : ''}`}
+      key={d.id}
+      onDragOver={(e) => {
+        if (dragDocId && dragDocId !== d.id && dragDocFav === isFavSection) {
+          e.preventDefault();
+          setDragOverDocId(d.id);
+        }
+      }}
+      onDragLeave={() => { if (dragOverDocId === d.id) setDragOverDocId(null); }}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (dragDocId && dragDocId !== d.id && dragDocFav === isFavSection) {
+          reorderDocByDrag(arr, dragDocId, d.id, isFavSection);
+        }
+        setDragDocId(null);
+        setDragDocFav(null);
+        setDragOverDocId(null);
+      }}
+    >
       <div className="doc-thumb">
         <svg viewBox="0 0 280 110" width="230" aria-hidden="true">
           <rect x="14" y="38" width="62" height="30" rx="10" fill="#fff" stroke="#6366f1" />
@@ -804,7 +913,26 @@ function DocumentsPage({
         </svg>
       </div>
       <div className="doc-body">
-        <h3>{d.title}</h3>
+        <h3>
+          {(isFavSection || canEdit) && (
+            <span
+              className="drag-grip"
+              draggable
+              title="드래그하여 순서 변경"
+              aria-label="드래그하여 순서 변경"
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', d.id); } catch { /* noop */ }
+                setDragDocId(d.id);
+                setDragDocFav(isFavSection);
+              }}
+              onDragEnd={() => { setDragDocId(null); setDragDocFav(null); setDragOverDocId(null); }}
+            >
+              ⠿
+            </span>
+          )}
+          {d.title}
+        </h3>
         <p>수정: {new Date(d.updated_at).toLocaleString('ko-KR')}</p>
         <div className="doc-foot">
           <span>{workspace.name}</span>
@@ -820,8 +948,8 @@ function DocumentsPage({
             </button>
             {(isFavSection || canEdit) && (
               <>
-                <button type="button" className="btn ghost sm" title="위로 이동" aria-label="위로 이동" disabled={idx === 0} onClick={() => void moveDoc(arr, idx, -1, isFavSection)}>↑</button>
-                <button type="button" className="btn ghost sm" title="아래로 이동" aria-label="아래로 이동" disabled={idx === arr.length - 1} onClick={() => void moveDoc(arr, idx, 1, isFavSection)}>↓</button>
+                <button type="button" className="btn ghost sm" title="왼쪽으로 이동" aria-label="왼쪽으로 이동" disabled={idx === 0} onClick={() => moveDoc(arr, idx, -1, isFavSection)}>←</button>
+                <button type="button" className="btn ghost sm" title="오른쪽으로 이동" aria-label="오른쪽으로 이동" disabled={idx === arr.length - 1} onClick={() => moveDoc(arr, idx, 1, isFavSection)}>→</button>
               </>
             )}
             <button type="button" className="btn primary sm" onClick={() => onOpenDoc(d.id)}>
