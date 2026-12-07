@@ -285,7 +285,7 @@ function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
             </defs>
 
             {/* 그룹 상자 */}
-            <rect x="104" y="10" width="148" height="178" rx="18" fill="rgba(255,255,255,.06)" stroke="#818cf8" strokeWidth="1.6" strokeDasharray="7 5" />
+            <rect x="104" y="10" width="160" height="178" rx="18" fill="rgba(255,255,255,.06)" stroke="#818cf8" strokeWidth="1.6" strokeDasharray="7 5" />
 
             {/* 연결선: 시작 → 로그인 → 성공 (움직이는 신호 경로) */}
             <path d="M90,107 C104,107 106,76 118,76" stroke="url(#gradMainTeal)" strokeWidth="2.5" strokeDasharray="5 4" fill="none" markerEnd="url(#bhT)" />
@@ -302,8 +302,8 @@ function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
             </g>
 
             <g className="float-b" filter="url(#mainShadow)">
-              <rect x="118" y="18" width="98" height="22" rx="11" fill="#eef2ff" />
-              <text x="167" y="33" textAnchor="middle" fill="#4338ca" fontSize="11.5" fontWeight="800">그룹 · 인증 흐름</text>
+              <rect x="135" y="18" width="98" height="22" rx="11" fill="#eef2ff" />
+              <text x="184" y="33" textAnchor="middle" fill="#4338ca" fontSize="11.5" fontWeight="800">그룹 · 인증 흐름</text>
               <rect x="118" y="48" width="132" height="56" rx="13" fill="url(#brandNode)" stroke="#c7d2fe" />
               <rect x="130" y="62" width="28" height="28" rx="9" fill="url(#gradMainIndigo)" />
               <text x="144" y="81" textAnchor="middle" fill="#fff" fontSize="13" fontWeight="900">▣</text>
