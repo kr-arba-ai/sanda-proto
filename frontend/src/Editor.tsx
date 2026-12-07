@@ -587,6 +587,9 @@ export default function Editor({
     const el = canvasRef.current;
     if (!el) return;
     const handler = (e: WheelEvent) => {
+      // 단계 목록(애니메이션 그룹) 위의 휠은 목록 스크롤로 동작하게 한다
+      const t = e.target as HTMLElement | null;
+      if (t && typeof t.closest === 'function' && t.closest('.step-list-card') && !e.ctrlKey && !e.metaKey) return;
       const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       if (e.shiftKey) {
         setCamera((c) => ({ ...c, x: c.x - (e.deltaX || delta), y: c.y - e.deltaY }));
