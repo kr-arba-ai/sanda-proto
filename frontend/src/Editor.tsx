@@ -2408,7 +2408,18 @@ export default function Editor({
   const currentAnim = previewSteps[stepIdx]?.animId;
   // 이동 중이 아닐 때는 아이콘 방향을 다음 이동 방향에 맞춘다
   const displayDir = ((): 'forward' | 'backward' | null => {
-    if (isMoving && travelDir) return travelDir;
+    if (isMoving && travelDir) {
+      // 끊김 구간으로 들어온 경우 뒤쪽 방향으로 바뀌지 않고 다음 이동 방향을 향한다
+      const entered = previewSteps[stepIdx];
+      const enteredRoute =
+        entered && previewSteps[stepIdx - 1]?.animId === entered.animId ? routeInfos.get(entered.animId) : undefined;
+      const enteredSeg = entered ? entered.animStepIdx - 1 : -1;
+      const enteredViaCut =
+        enteredRoute && enteredSeg >= 0
+          ? !enteredRoute.segmentHasEdge[enteredSeg] || enteredRoute.segmentRestarts[enteredSeg]
+          : false;
+      if (!enteredViaCut) return travelDir;
+    }
     const cur = previewSteps[stepIdx];
     if (!cur) return travelDir;
     if (loopMode === 'stepRepeat' && stepIdx > 0 && stepPhaseRef.current !== 'forward') {
@@ -2970,6 +2981,8 @@ export default function Editor({
                         const isActiveSeg = segIdx === activeSegIdx;
                         // 가이드 점선은 표시하지 않는다: 지금 지나가는 구간만 그리고 나머지는 그리지 않는다
                         if (!isActiveSeg) return null;
+                        // 끊김(재시작/연결 없음) 구간은 다음 지점까지 점선으로 연결하지 않는다
+                        if (!route.segmentHasEdge[segIdx] || route.segmentRestarts[segIdx]) return null;
                         const segs = routeSegmentsByLocation(segPts, data.nodes);
                         const outOpacity = isActiveSeg ? 0.95 : preview ? (isCurrent ? 0.15 : 0.05) : 0.08;
                         const inOpacity = isActiveSeg ? 0.3 : preview ? (isCurrent ? 0.07 : 0.03) : 0.05;
