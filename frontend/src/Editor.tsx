@@ -2619,7 +2619,14 @@ export default function Editor({
                 프리뷰 모드 — 단계 목록이나 다음 단계 버튼을 클릭해 진행하세요
               </div>
               <aside className="step-list-card">
-                <h4>단계별 진행</h4>
+                <div className="step-list-head">
+                  <h4>단계별 진행</h4>
+                  {previewSteps[stepIdx]?.animName && (
+                    <span className="step-list-current" title={previewSteps[stepIdx].animName}>
+                      {previewSteps[stepIdx].animName}
+                    </span>
+                  )}
+                </div>
                 <p>각 단계를 클릭하면 아이콘이 해당 위치까지 이동합니다.</p>
                 {previewAnimIds.map((aid, gi) => {
                   const anim = data.animations.find((a) => a.id === aid);
@@ -2994,17 +3001,6 @@ export default function Editor({
                   return (
                     <div key={`lbl-${anim.id}`} data-export-exclude="true" className="route-label-wrap" style={{ left: pos.x, top: pos.y }}>
                       {anim.name}
-                    </div>
-                  );
-                })}
-              {preview &&
-                previewAnimIds.map((aid) => {
-                  const pos = routeLabelPlacements.get(aid);
-                  const anim = data.animations.find((a) => a.id === aid);
-                  if (!pos || currentAnim !== aid) return null;
-                  return (
-                    <div key={`plbl-${aid}`} data-export-exclude="true" className="route-label-wrap" style={{ left: pos.x, top: pos.y }}>
-                      {anim?.name}
                     </div>
                   );
                 })}

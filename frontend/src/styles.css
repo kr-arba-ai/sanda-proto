@@ -318,10 +318,12 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .badge-invalid { display: inline-block; background: #fff1f2; color: #be123c; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 2px 8px; margin-left: 6px; }
 
 /* 프리뷰 단계 UI */
-.preview-banner { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 80; background: rgba(17,24,39,.92); color: #fff; border-radius: 999px; padding: 9px 18px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 10px; white-space: nowrap; box-shadow: 0 12px 28px rgba(0,0,0,.25); max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
+.preview-banner { position: fixed; top: auto; bottom: 84px; left: auto; right: 16px; transform: none; z-index: 80; background: rgba(17,24,39,.92); color: #fff; border-radius: 999px; padding: 9px 18px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 10px; white-space: nowrap; box-shadow: 0 12px 28px rgba(0,0,0,.25); max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
 .preview-banner .dot { width: 8px; height: 8px; border-radius: 50%; background: #f43f5e; flex: none; }
 .step-list-card { position: fixed; left: 18px; top: 76px; width: 250px; z-index: 80; background: rgba(255,255,255,.95); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 15px; max-height: calc(100% - 190px); overflow-y: auto; }
-.step-list-card h4 { margin: 0 0 4px; font-size: 13.5px; }
+.step-list-card h4 { margin: 0; font-size: 13.5px; flex: none; }
+.step-list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-width: 0; }
+.step-list-current { font-size: 12px; font-weight: 800; color: var(--primary-dark); background: var(--primary-soft); border-radius: 999px; padding: 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .step-group { margin-bottom: 12px; }
 .step-group-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: #eef2ff; border: 1px solid #dbe2ff; border-radius: 11px; margin-bottom: 7px; cursor: grab; }
 .step-group-collapse { border: 0; background: transparent; color: #667085; cursor: pointer; padding: 0 2px; font-size: 11px; line-height: 1; flex: none; }
