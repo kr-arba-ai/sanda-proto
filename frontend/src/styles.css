@@ -199,6 +199,9 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .saved.saving::before { background: #f59e0b; box-shadow: 0 0 0 3px #fef3c7; }
 .ws-select { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; color: var(--muted); background: #fbfcfe; white-space: nowrap; }
 .presence { font-size: 12px; font-weight: 750; color: var(--muted); white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; padding: 6px 11px; background: #fff; }
+.presence-users { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.presence-pill { display: inline-flex; align-items: center; gap: 6px; background: #eef2ff; border: 1px solid #c7d2fe; color: var(--primary-dark); border-radius: 999px; padding: 4px 11px 4px 5px; font-size: 12px; font-weight: 750; white-space: nowrap; }
+.presence-avatar { width: 20px; height: 20px; border-radius: 50%; background: var(--grad-primary); color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 800; flex: none; }
 .export-wrap { position: relative; }
 .export-menu { position: absolute; right: 0; top: calc(100% + 8px); background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 44px rgba(0,0,0,.16); padding: 8px; width: 230px; z-index: 60; }
 .export-menu button { display: flex; width: 100%; justify-content: space-between; border: 0; background: transparent; padding: 10px 12px; border-radius: 9px; font-size: 13.5px; text-align: left; }

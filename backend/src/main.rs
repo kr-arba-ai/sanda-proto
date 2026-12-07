@@ -34,8 +34,8 @@ fn new_id() -> String {
 #[derive(Clone)]
 struct AppState {
     db: Arc<Mutex<Connection>>,
-    // doc_id -> Vec<(conn_id, sender)>
-    channels: Arc<Mutex<HashMap<String, Vec<(String, tokio::sync::mpsc::UnboundedSender<String>)>>>>,
+    // doc_id -> Vec<(conn_id, sender, user_id, display_name, username)>
+    channels: Arc<Mutex<HashMap<String, Vec<(String, tokio::sync::mpsc::UnboundedSender<String>, String, String, String)>>>>,
     upload_dir: PathBuf,
 }
 
@@ -1314,7 +1314,7 @@ struct SaveDocBody {
 fn broadcast_doc(state: &AppState, doc_id: &str, payload: &str, exclude_conn: Option<&str>) {
     let channels = state.channels.lock().unwrap();
     if let Some(list) = channels.get(doc_id) {
-        for (conn_id, tx) in list.iter() {
+        for (conn_id, tx, ..) in list.iter() {
             if Some(conn_id.as_str()) == exclude_conn {
                 continue;
             }
@@ -1528,15 +1528,15 @@ async fn get_asset(
 
 // ---------------- WebSocket 실시간 공동 편집 ----------------
 
-fn register_conn(state: &AppState, doc_id: &str, conn_id: &str, tx: tokio::sync::mpsc::UnboundedSender<String>) {
+fn register_conn(state: &AppState, doc_id: &str, conn_id: &str, tx: tokio::sync::mpsc::UnboundedSender<String>, user_id: &str, display_name: &str, username: &str) {
     let mut channels = state.channels.lock().unwrap();
-    channels.entry(doc_id.to_string()).or_default().push((conn_id.to_string(), tx));
+    channels.entry(doc_id.to_string()).or_default().push((conn_id.to_string(), tx, user_id.to_string(), display_name.to_string(), username.to_string()));
 }
 
 fn unregister_conn(state: &AppState, doc_id: &str, conn_id: &str) -> usize {
     let mut channels = state.channels.lock().unwrap();
     if let Some(list) = channels.get_mut(doc_id) {
-        list.retain(|(id, _)| id != conn_id);
+        list.retain(|(id, ..)| id != conn_id);
         return list.len();
     }
     0
@@ -1548,15 +1548,29 @@ fn conn_count(state: &AppState, doc_id: &str) -> usize {
 }
 
 fn broadcast_presence(state: &AppState, doc_id: &str) {
-    let payload = json!({ "type": "presence", "docId": doc_id, "count": conn_count(state, doc_id) }).to_string();
+    let (count, users) = {
+        let channels = state.channels.lock().unwrap();
+        let list = channels.get(doc_id);
+        let count = list.map(|l| l.len()).unwrap_or(0);
+        let mut users: Vec<Value> = Vec::new();
+        if let Some(list) = list {
+            for (_, _, uid, dname, uname) in list.iter() {
+                if !users.iter().any(|u| u.get("id").and_then(|v| v.as_str()) == Some(uid.as_str())) {
+                    users.push(json!({ "id": uid, "display_name": dname, "username": uname }));
+                }
+            }
+        }
+        (count, users)
+    };
+    let payload = json!({ "type": "presence", "docId": doc_id, "count": count, "users": users }).to_string();
     broadcast_doc(state, doc_id, &payload, None);
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState, doc_id: String, _role: String, user_id: String) {
+async fn handle_socket(socket: WebSocket, state: AppState, doc_id: String, _role: String, user_id: String, display_name: String, username: String) {
     let (mut sender, mut receiver) = socket.split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let conn_id = new_id();
-    register_conn(&state, &doc_id, &conn_id, tx.clone());
+    register_conn(&state, &doc_id, &conn_id, tx.clone(), &user_id, &display_name, &username);
 
     // 초기 동기화 + presence
     {
@@ -1636,7 +1650,9 @@ async fn doc_ws(
     let doc_clone = doc_id.clone();
     let state_clone = state.clone();
     let user_id = user.id.clone();
-    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state_clone, doc_clone, role, user_id)))
+    let user_display_name = user.display_name.clone();
+    let user_username = user.username.clone();
+    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state_clone, doc_clone, role, user_id, user_display_name, user_username)))
 }
 
 async fn health() -> Json<Value> {

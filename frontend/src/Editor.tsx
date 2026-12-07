@@ -477,6 +477,7 @@ export default function Editor({
   const [pendingSource, setPendingSource] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [presence, setPresence] = useState(1);
+  const [presenceUsers, setPresenceUsers] = useState<{ id: string; display_name: string; username: string }[]>([]);
   const [remoteNotice, setRemoteNotice] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -721,6 +722,7 @@ export default function Editor({
             const msg = JSON.parse(String(ev.data));
             if (msg.type === 'presence') {
               setPresence(Number(msg.count || 1));
+              setPresenceUsers(Array.isArray(msg.users) ? msg.users : []);
             } else if (msg.type === 'thumbnail') {
               if (!msg.docId || msg.docId === docId) setThumbnailAssetId(msg.thumbnail_asset_id ?? null);
             } else if (msg.type === 'doc' && msg.data && latestRef.current) {
@@ -2534,7 +2536,19 @@ export default function Editor({
           </span>
         )}
         <span className="ws-select">{workspace.name} ▾</span>
-        <span className="presence">● {presence}명 접속 중</span>
+        {presenceUsers.length > 0 ? (
+          <span className="presence-users" aria-label={`${presence}명 접속 중`}>
+            {presenceUsers.map((u) => (
+              <span key={u.id} className="presence-pill" title={u.username}>
+                <span className="presence-avatar">{(u.display_name || u.username || '?').slice(0, 1).toUpperCase()}</span>
+                {u.display_name || u.username}
+                {u.id === currentUser.id ? ' (나)' : ''}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="presence">● {presence}명 접속 중</span>
+        )}
         {remoteNotice && <span className="presence" style={{ color: 'var(--teal)' }}>{remoteNotice}</span>}
         <div className="spacer" style={{ flex: 1 }} />
         {!preview && (
