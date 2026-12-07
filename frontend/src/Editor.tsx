@@ -1,0 +1,1789 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toJpeg, toPng, toSvg } from 'html-to-image';
+import { jsPDF } from 'jspdf';
+import { api, getToken } from './api';
+import type {
+  AnimationCombo,
+  AnimationDef,
+  DiagramData,
+  DiagramEdge,
+  DiagramNode,
+  MovingKind,
+  NodeType,
+  User,
+  Workspace,
+} from './types';
+import { uid } from './types';
+
+const WORLD_W = 1200;
+const WORLD_H = 720;
+
+type Pt = { x: number; y: number };
+
+function cloneData(data: DiagramData): DiagramData {
+  return JSON.parse(JSON.stringify(data)) as DiagramData;
+}
+
+function cleanDiagram(raw: any): DiagramData {
+  const d = (raw && typeof raw === 'object' ? raw : {}) as any;
+  const nodes: DiagramNode[] = (Array.isArray(d.nodes) ? d.nodes : []).map((n: any, i: number) => ({
+    id: String(n.id || uid()),
+    type: (n.type || 'text') as NodeType,
+    title: String(n.title || '노드'),
+    text: String(n.text || ''),
+    url: String(n.url || ''),
+    x: Number(n.x || 80 + i * 30),
+    y: Number(n.y || 100 + i * 24),
+    w: Number(n.w || 220),
+    h: Number(n.h || 110),
+    z: Number(n.z || i + 1),
+    groupId: n.groupId ? String(n.groupId) : null,
+    assetId: n.assetId || null,
+    svgCode: n.svgCode ? String(n.svgCode) : undefined,
+    icon: n.icon ? String(n.icon) : undefined,
+  }));
+  return {
+    nodes,
+    edges: (Array.isArray(d.edges) ? d.edges : []).map((e: any) => ({
+      id: String(e.id || uid()),
+      source: String(e.source),
+      target: String(e.target),
+      arrow: e.arrow === 'two' || e.arrow === 'none' ? e.arrow : 'one',
+      label: String(e.label || ''),
+    })),
+    groups: (Array.isArray(d.groups) ? d.groups : []).map((g: any) => ({
+      id: String(g.id || uid()),
+      name: String(g.name || '그룹'),
+      nodeIds: (Array.isArray(g.nodeIds) ? g.nodeIds : []).map(String),
+    })),
+    animations: (Array.isArray(d.animations) ? d.animations : []).map((a: any) => ({
+      id: String(a.id || uid()),
+      name: String(a.name || '애니메이션'),
+      moving: {
+        kind: (a.moving?.kind || 'icon') as MovingKind,
+        label: String(a.moving?.label || '▶'),
+        text: String(a.moving?.text || ''),
+        assetId: a.moving?.assetId || null,
+        svgCode: a.moving?.svgCode ? String(a.moving.svgCode) : undefined,
+      },
+      path: {
+        kind: a.path?.kind === 'edge' ? 'edge' : 'custom',
+        edgeId: a.path?.edgeId ? String(a.path.edgeId) : null,
+        nodeIds: (Array.isArray(a.path?.nodeIds) ? a.path.nodeIds : []).map(String),
+      },
+      speed: Number(a.speed || 1),
+    })),
+    combos: (Array.isArray(d.combos) ? d.combos : []).map((c: any) => ({
+      id: String(c.id || uid()),
+      name: String(c.name || '조합'),
+      animationIds: (Array.isArray(c.animationIds) ? c.animationIds : []).map(String),
+      mode: c.mode === 'concurrent' ? 'concurrent' : 'sequential',
+    })),
+  };
+}
+
+function sanitizeSvg(code: string): string {
+  try {
+    const doc = new DOMParser().parseFromString(code, 'image/svg+xml');
+    const root = doc.querySelector('svg');
+    if (!root) return '';
+    root.querySelectorAll('script, iframe, foreignObject, animate, set, animateTransform, animateMotion').forEach((el) => el.remove());
+    root.querySelectorAll('*').forEach((el) => {
+      Array.from(el.attributes).forEach((attr) => {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith('on')) el.removeAttribute(attr.name);
+        if ((name === 'href' || name.endsWith(':href')) && attr.value.trim().toLowerCase().startsWith('javascript:')) {
+          el.removeAttribute(attr.name);
+        }
+      });
+    });
+    root.setAttribute('width', '100%');
+    root.setAttribute('height', '100%');
+    return new XMLSerializer().serializeToString(root);
+  } catch {
+    return '';
+  }
+}
+
+function nodeCenter(n: DiagramNode): Pt {
+  return { x: n.x + n.w / 2, y: n.y + n.h / 2 };
+}
+
+function edgePathD(edge: DiagramEdge, map: Map<string, DiagramNode>): string | null {
+  const s = map.get(edge.source);
+  const t = map.get(edge.target);
+  if (!s || !t) return null;
+  const sc = nodeCenter(s);
+  const tc = nodeCenter(t);
+  const toRight = tc.x >= sc.x;
+  const sx = toRight ? s.x + s.w : s.x;
+  const tx = toRight ? t.x : t.x + t.w;
+  const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
+  return `M ${sx} ${sc.y} C ${sx + dx} ${sc.y}, ${tx - dx} ${tc.y}, ${tx} ${tc.y}`;
+}
+
+function dist(a: Pt, b: Pt): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+function pointAlongPolyline(points: Pt[], t: number): Pt {
+  if (points.length === 0) return { x: 0, y: 0 };
+  if (points.length === 1 || t <= 0) return points[0];
+  if (t >= 1) return points[points.length - 1];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += dist(points[i - 1], points[i]);
+  let remain = total * t;
+  for (let i = 1; i < points.length; i++) {
+    const seg = dist(points[i - 1], points[i]);
+    if (remain <= seg) {
+      const r = seg === 0 ? 0 : remain / seg;
+      return {
+        x: points[i - 1].x + (points[i].x - points[i - 1].x) * r,
+        y: points[i - 1].y + (points[i].y - points[i - 1].y) * r,
+      };
+    }
+    remain -= seg;
+  }
+  return points[points.length - 1];
+}
+function polylineLength(points: Pt[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += dist(points[i - 1], points[i]);
+  return total;
+}
+
+interface RouteInfo {
+  points: Pt[];
+  centers: Pt[];
+  valid: boolean;
+  labelMid: Pt | null;
+}
+function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
+  const map = new Map(data.nodes.map((n) => [n.id, n]));
+  if (anim.path.kind === 'edge' && anim.path.edgeId) {
+    const edge = data.edges.find((e) => e.id === anim.path.edgeId);
+    if (!edge || !map.get(edge.source) || !map.get(edge.target)) {
+      return { points: [], centers: [], valid: false, labelMid: null };
+    }
+    const s = map.get(edge.source)!;
+    const t = map.get(edge.target)!;
+    const sc = nodeCenter(s);
+    const tc = nodeCenter(t);
+    const toRight = tc.x >= sc.x;
+    const sx = toRight ? s.x + s.w : s.x;
+    const tx = toRight ? t.x : t.x + t.w;
+    const dx = Math.max(48, Math.abs(tx - sx) * 0.45) * (toRight ? 1 : -1);
+    const c1 = { x: sx + dx, y: sc.y };
+    const c2 = { x: tx - dx, y: tc.y };
+    const pts: Pt[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const t0 = i / 24;
+      const u = 1 - t0;
+      pts.push({
+        x: u * u * u * sx + 3 * u * u * t0 * c1.x + 3 * u * t0 * t0 * c2.x + t0 * t0 * t0 * tx,
+        y: u * u * u * sc.y + 3 * u * u * t0 * c1.y + 3 * u * t0 * t0 * c2.y + t0 * t0 * t0 * tc.y,
+      });
+    }
+    return { points: pts, centers: [sc, tc], valid: true, labelMid: pts[12] };
+  }
+  const centers = anim.path.nodeIds
+    .map((id) => map.get(id))
+    .filter((n): n is DiagramNode => Boolean(n))
+    .map(nodeCenter);
+  const valid = centers.length >= 2 && centers.length === anim.path.nodeIds.length;
+  return {
+    points: centers,
+    centers,
+    valid,
+    labelMid: centers.length >= 2 ? pointAlongPolyline(centers, 0.5) : null,
+  };
+}
+
+interface PreviewStep {
+  animId: string;
+  nodeId: string;
+  label: string;
+  animStepIdx: number;
+  point: Pt;
+}
+
+export default function Editor({
+  currentUser,
+  workspace,
+  docId,
+  onBack,
+}: {
+  currentUser: User;
+  workspace: Workspace;
+  docId: string;
+  onBack: () => void;
+}) {
+  const [data, setData] = useState<DiagramData | null>(null);
+  const [title, setTitle] = useState('');
+  const [role, setRole] = useState<string>('viewer');
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [tab, setTab] = useState<'props' | 'anim'>('props');
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(0.72);
+  const [connectMode, setConnectMode] = useState(false);
+  const [pendingSource, setPendingSource] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [presence, setPresence] = useState(1);
+  const [remoteNotice, setRemoteNotice] = useState('');
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const [preview, setPreview] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [previewAnimIds, setPreviewAnimIds] = useState<string[]>([]);
+  const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
+  const [stepIdx, setStepIdx] = useState(0);
+  const [iconPos, setIconPos] = useState<Pt | null>(null);
+  const [comboChecked, setComboChecked] = useState<string[]>([]);
+  const [comboMode, setComboMode] = useState<'sequential' | 'concurrent'>('sequential');
+
+  const worldRef = useRef<HTMLDivElement | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const latestRef = useRef<DiagramData | null>(null);
+  const loadedRef = useRef(false);
+  const applyingRemoteRef = useRef(false);
+  const stepIdxRef = useRef(0);
+  const stepsRef = useRef<PreviewStep[]>([]);
+  const iconPosRef = useRef<Pt | null>(null);
+  const animTokenRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const counterRef = useRef(0);
+
+  const readonly = role === 'viewer';
+
+  useEffect(() => {
+    latestRef.current = data;
+  }, [data]);
+
+  // 초기 로드 + WebSocket 연결 (개인/공유 문서 모두 동일 파이프라인)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.getDocument(docId);
+        if (cancelled) return;
+        const clean = cleanDiagram(res.data);
+        setTitle(res.title);
+        setRole(res.my_role);
+        setData(clean);
+        latestRef.current = clean;
+        loadedRef.current = true;
+        setLoaded(true);
+
+        const token = getToken();
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${proto}//${window.location.host}/api/documents/${docId}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+        const ws = new WebSocket(wsUrl);
+        wsRef.current = ws;
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data));
+            if (msg.type === 'presence') {
+              setPresence(Number(msg.count || 1));
+            } else if (msg.type === 'doc' && msg.data && latestRef.current) {
+              const incoming = cleanDiagram(msg.data);
+              if (JSON.stringify(incoming) !== JSON.stringify(latestRef.current)) {
+                applyingRemoteRef.current = true;
+                setData(incoming);
+                if (msg.title) setTitle(String(msg.title));
+                setRemoteNotice('다른 사용자의 변경이 실시간으로 반영되었습니다.');
+                window.setTimeout(() => setRemoteNotice(''), 3500);
+              }
+            } else if (msg.type === 'sync' && msg.data && !loadedRef.current) {
+              // 초기 로드 경합 시 무시 (REST 로드 결과 우선)
+            }
+          } catch {
+            /* 무시 */
+          }
+        };
+      } catch (e) {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : '문서를 불러오지 못했습니다');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      wsRef.current?.close();
+      wsRef.current = null;
+      animTokenRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docId]);
+
+  // 실시간 자동 저장 (개인 작업도 공유 문서와 동일한 저장 경로 사용)
+  useEffect(() => {
+    if (!loaded || !data) return;
+    if (applyingRemoteRef.current) {
+      applyingRemoteRef.current = false;
+      return;
+    }
+    if (readonly) return;
+    setSaveState('saving');
+    const timer = window.setTimeout(async () => {
+      try {
+        await api.saveDocument(docId, title, data);
+        setSaveState('saved');
+      } catch {
+        setSaveState('error');
+      }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [data, title, loaded, docId, readonly]);
+
+  const updateData = (fn: (draft: DiagramData) => void) => {
+    if (readonly) return;
+    setData((prev) => {
+      if (!prev) return prev;
+      const next = cloneData(prev);
+      fn(next);
+      return next;
+    });
+  };
+
+  const nodeMap = useMemo(() => new Map((data?.nodes || []).map((n) => [n.id, n])), [data]);
+  const selectedNodes = useMemo(
+    () => selectedNodeIds.map((id) => nodeMap.get(id)).filter((n): n is DiagramNode => Boolean(n)),
+    [selectedNodeIds, nodeMap],
+  );
+  const selectedNode = selectedNodes.length === 1 ? selectedNodes[0] : null;
+  const selectedEdge = data?.edges.find((e) => e.id === selectedEdgeId) || null;
+
+  /* ---------- 노드 생성 / 붙여넣기 ---------- */
+
+  const nextPos = () => {
+    counterRef.current += 1;
+    const c = counterRef.current % 7;
+    return { x: 430 + c * 28, y: 250 + c * 22 };
+  };
+
+  const addNode = (type: NodeType, partial: Partial<DiagramNode> = {}) => {
+    if (readonly || !data) return;
+    const pos = nextPos();
+    const maxZ = data.nodes.reduce((m, n) => Math.max(m, n.z), 0);
+    const defaults: Record<NodeType, Partial<DiagramNode>> = {
+      text: { title: '새 텍스트', text: '내용을 입력하세요.', w: 220, h: 112, icon: 'T' },
+      image: { title: '이미지', text: '', w: 240, h: 160 },
+      svg: {
+        title: 'SVG 도형',
+        text: '',
+        w: 220,
+        h: 140,
+        svgCode:
+          "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 120'><rect x='10' y='10' width='180' height='100' rx='18' fill='#eef2ff' stroke='#6366f1' stroke-width='4'/><circle cx='100' cy='60' r='24' fill='#6366f1'/></svg>",
+      },
+      icon: { title: '아이콘', text: '', w: 180, h: 124, icon: '★' },
+    };
+    const node: DiagramNode = {
+      id: uid(),
+      type,
+      title: defaults[type].title || '노드',
+      text: defaults[type].text || '',
+      url: '',
+      x: pos.x,
+      y: pos.y,
+      w: defaults[type].w || 220,
+      h: defaults[type].h || 110,
+      z: maxZ + 1,
+      groupId: null,
+      icon: defaults[type].icon,
+      svgCode: defaults[type].svgCode,
+      assetId: null,
+      ...partial,
+    };
+    updateData((d) => {
+      d.nodes.push(node);
+    });
+    setSelectedNodeIds([node.id]);
+    setSelectedEdgeId(null);
+    return node;
+  };
+
+  const handleFileAsNode = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      window.alert('파일당 최대 10MB까지 업로드할 수 있습니다.');
+      return;
+    }
+    try {
+      if (file.type.startsWith('image/svg') || file.name.toLowerCase().endsWith('.svg')) {
+        const code = sanitizeSvg(await file.text());
+        addNode('svg', { title: file.name.replace(/\.svg$/i, ''), svgCode: code });
+      } else if (file.type.startsWith('image/')) {
+        const asset = await api.uploadAsset(file, workspace.id, docId);
+        addNode('image', { title: file.name.replace(/\.[^.]+$/, ''), assetId: asset.id });
+      } else {
+        window.alert('이미지 또는 SVG 파일만 붙여넣을 수 있습니다.');
+      }
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '파일 처리 실패');
+    }
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent) => {
+    if (readonly || preview || !data) return;
+    const files = Array.from(e.clipboardData.files || []);
+    if (files.length > 0) {
+      e.preventDefault();
+      for (const f of files) await handleFileAsNode(f);
+      return;
+    }
+    const text = e.clipboardData.getData('text/plain');
+    if (text.trim()) {
+      e.preventDefault();
+      if (/^\s*<svg[\s>]/i.test(text)) {
+        addNode('svg', { title: '붙여넣은 SVG', svgCode: sanitizeSvg(text) });
+      } else {
+        addNode('text', { title: '붙여넣은 텍스트', text: text.slice(0, 500) });
+      }
+    }
+  };
+
+  /* ---------- 선택 / 드래그 / 연결 ---------- */
+
+  const handleNodePointerDown = (e: React.PointerEvent, node: DiagramNode) => {
+    if (preview) {
+      if (node.url) window.open(node.url, '_blank', 'noopener');
+      return;
+    }
+    e.stopPropagation();
+    if (connectMode && !readonly) {
+      if (!pendingSource) {
+        setPendingSource(node.id);
+        setSelectedNodeIds([node.id]);
+      } else if (pendingSource === node.id) {
+        setPendingSource(null);
+      } else {
+        const source = pendingSource;
+        setPendingSource(null);
+        setConnectMode(false);
+        if (data) {
+          const existing = data.edges.find(
+            (ed) => (ed.source === source && ed.target === node.id) || (ed.source === node.id && ed.target === source),
+          );
+          if (existing) {
+            setSelectedEdgeId(existing.id);
+            setSelectedNodeIds([]);
+            return;
+          }
+        }
+        const edge: DiagramEdge = { id: uid(), source, target: node.id, arrow: 'one', label: '' };
+        updateData((d) => {
+          d.edges.push(edge);
+        });
+        setSelectedEdgeId(edge.id);
+        setSelectedNodeIds([]);
+      }
+      return;
+    }
+
+    if (e.shiftKey) {
+      setSelectedNodeIds((prev) => (prev.includes(node.id) ? prev.filter((id) => id !== node.id) : [...prev, node.id]));
+    } else if (!selectedNodeIds.includes(node.id)) {
+      setSelectedNodeIds([node.id]);
+    }
+    setSelectedEdgeId(null);
+    if (readonly) return;
+
+    const starts = new Map<string, Pt>();
+    selectedNodeIds.includes(node.id)
+      ? selectedNodeIds.forEach((id) => {
+          const n = nodeMap.get(id);
+          if (n) starts.set(id, { x: n.x, y: n.y });
+        })
+      : starts.set(node.id, { x: node.x, y: node.y });
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / zoom;
+      const dy = (ev.clientY - startY) / zoom;
+      setData((prev) => {
+        if (!prev) return prev;
+        const next = cloneData(prev);
+        next.nodes.forEach((n) => {
+          const origin = starts.get(n.id);
+          if (origin) {
+            n.x = Math.max(0, Math.min(WORLD_W - 40, origin.x + dx));
+            n.y = Math.max(0, Math.min(WORLD_H - 30, origin.y + dy));
+          }
+        });
+        return next;
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const cleanupGroups = (draft: DiagramData) => {
+    const ids = new Set(draft.nodes.map((n) => n.id));
+    draft.groups.forEach((g) => {
+      g.nodeIds = g.nodeIds.filter((id) => ids.has(id));
+    });
+    draft.groups = draft.groups.filter((g) => g.nodeIds.length >= 2);
+    const validGroups = new Set(draft.groups.map((g) => g.id));
+    draft.nodes.forEach((n) => {
+      if (n.groupId && !validGroups.has(n.groupId)) n.groupId = null;
+    });
+  };
+
+  const deleteSelection = () => {
+    if (readonly || !data) return;
+    if (selectedEdgeId) {
+      updateData((d) => {
+        d.edges = d.edges.filter((e) => e.id !== selectedEdgeId);
+      });
+      setSelectedEdgeId(null);
+      return;
+    }
+    if (selectedNodeIds.length === 0) return;
+    const removeSet = new Set(selectedNodeIds);
+    updateData((d) => {
+      d.nodes = d.nodes.filter((n) => !removeSet.has(n.id));
+      d.edges = d.edges.filter((e) => !removeSet.has(e.source) && !removeSet.has(e.target));
+      cleanupGroups(d);
+    });
+    setSelectedNodeIds([]);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedNodeIds.length > 0 || selectedEdgeId) {
+          e.preventDefault();
+          deleteSelection();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNodeIds, selectedEdgeId, data, readonly]);
+
+  const duplicateSelection = () => {
+    if (readonly || selectedNodes.length === 0) return;
+    const copies = selectedNodes.map((n) => ({ ...n, id: uid(), x: n.x + 26, y: n.y + 26, groupId: null }));
+    updateData((d) => {
+      d.nodes.push(...copies);
+    });
+    setSelectedNodeIds(copies.map((n) => n.id));
+  };
+
+  const applyZOrder = (mode: 'front' | 'back' | 'forward' | 'backward') => {
+    if (readonly || selectedNodeIds.length === 0) return;
+    updateData((d) => {
+      const ids = new Set(selectedNodeIds);
+      if (mode === 'front' || mode === 'back') {
+        const zs = d.nodes.map((n) => n.z);
+        const maxZ = Math.max(...zs, 0);
+        const minZ = Math.min(...zs, 0);
+        let counter = 0;
+        d.nodes.forEach((n) => {
+          if (ids.has(n.id)) {
+            counter += 1;
+            n.z = mode === 'front' ? maxZ + counter : minZ - counter;
+          }
+        });
+        return;
+      }
+      const sorted = [...d.nodes].sort((a, b) => a.z - b.z);
+      const selSorted = sorted.filter((n) => ids.has(n.id));
+      const order = mode === 'forward' ? [...selSorted].reverse() : selSorted;
+      order.forEach((sel) => {
+        const idx = sorted.findIndex((n) => n.id === sel.id);
+        const swapIdx = mode === 'forward' ? idx + 1 : idx - 1;
+        if (swapIdx < 0 || swapIdx >= sorted.length) return;
+        const other = sorted[swapIdx];
+        if (ids.has(other.id)) return;
+        const tmp = sel.z;
+        const targetSel = d.nodes.find((n) => n.id === sel.id)!;
+        const targetOther = d.nodes.find((n) => n.id === other.id)!;
+        targetSel.z = other.z;
+        targetOther.z = tmp;
+        const tmpNode = sorted[idx];
+        sorted[idx] = sorted[swapIdx];
+        sorted[swapIdx] = tmpNode;
+      });
+    });
+  };
+
+  const groupSelected = () => {
+    if (readonly || selectedNodes.length < 2) return;
+    if (selectedNodes.some((n) => n.groupId)) {
+      window.alert('이미 그룹에 속한 노드가 포함되어 있습니다. 먼저 그룹을 해제한 뒤 다시 묶어주세요.');
+      return;
+    }
+    const gid = uid();
+    updateData((d) => {
+      d.nodes.forEach((n) => {
+        if (selectedNodeIds.includes(n.id)) n.groupId = gid;
+      });
+      d.groups.push({ id: gid, name: `그룹 ${d.groups.length + 1}`, nodeIds: [...selectedNodeIds] });
+    });
+  };
+
+  const ungroup = (gid: string) => {
+    if (readonly) return;
+    updateData((d) => {
+      d.nodes.forEach((n) => {
+        if (n.groupId === gid) n.groupId = null;
+      });
+      d.groups = d.groups.filter((g) => g.id !== gid);
+    });
+  };
+
+  /* ---------- 애니메이션 ---------- */
+
+  const animValid = (anim: AnimationDef): boolean => {
+    if (!data) return false;
+    return buildRoute(anim, data).valid;
+  };
+
+  const createAnimationFromSelection = () => {
+    if (readonly || selectedNodes.length < 2) {
+      window.alert('애니메이션 경로를 만들 노드를 2개 이상 순서대로 선택하세요.');
+      return;
+    }
+    const anim: AnimationDef = {
+      id: uid(),
+      name: `애니메이션 ${(data?.animations.length || 0) + 1}`,
+      moving: { kind: 'icon', label: '▶', text: '' },
+      path: { kind: 'custom', edgeId: null, nodeIds: [...selectedNodeIds] },
+      speed: 1,
+    };
+    updateData((d) => {
+      d.animations.push(anim);
+    });
+    setTab('anim');
+  };
+
+  const createAnimationFromEdge = () => {
+    if (readonly || !selectedEdge) return;
+    const anim: AnimationDef = {
+      id: uid(),
+      name: `연결선 따라 이동`,
+      moving: { kind: 'dot', label: '●', text: '' },
+      path: { kind: 'edge', edgeId: selectedEdge.id, nodeIds: [selectedEdge.source, selectedEdge.target] },
+      speed: 1,
+    };
+    updateData((d) => {
+      d.animations.push(anim);
+    });
+    setTab('anim');
+  };
+
+  const updateAnim = (id: string, fn: (a: AnimationDef) => void) => {
+    updateData((d) => {
+      const a = d.animations.find((x) => x.id === id);
+      if (a) fn(a);
+    });
+  };
+
+  const buildSteps = (animIds: string[]): PreviewStep[] => {
+    if (!data) return [];
+    const steps: PreviewStep[] = [];
+    animIds.forEach((aid) => {
+      const anim = data.animations.find((a) => a.id === aid);
+      if (!anim) return;
+      const route = buildRoute(anim, data);
+      if (!route.valid) return;
+      const ids = anim.path.kind === 'edge' ? anim.path.nodeIds : anim.path.nodeIds;
+      ids.forEach((nid, idx) => {
+        const node = nodeMap.get(nid);
+        if (!node) return;
+        steps.push({
+          animId: aid,
+          nodeId: nid,
+          label: `${anim.name} · ${idx + 1}/${ids.length} ${node.title}`,
+          animStepIdx: idx,
+          point: nodeCenter(node),
+        });
+      });
+    });
+    return steps;
+  };
+
+  const cancelAnim = () => {
+    animTokenRef.current += 1;
+  };
+
+  const animateToStep = (targetIdx: number) => {
+    const steps = stepsRef.current;
+    if (steps.length === 0) return;
+    const idx = Math.max(0, Math.min(steps.length - 1, targetIdx));
+    const fromIdx = stepIdxRef.current;
+    const fromStep = steps[fromIdx];
+    const toStep = steps[idx];
+    stepIdxRef.current = idx;
+    setStepIdx(idx);
+    if (!iconPosRef.current) {
+      iconPosRef.current = toStep.point;
+      setIconPos(toStep.point);
+      return;
+    }
+    if (idx === fromIdx) return;
+    if (!data) return;
+    const token = ++animTokenRef.current;
+    let travel: Pt[] = [];
+    if (idx === 0 && toStep.animId === steps[0].animId) {
+      iconPosRef.current = toStep.point;
+      setIconPos(toStep.point);
+      return;
+    }
+    if (fromStep && fromStep.animId === toStep.animId) {
+      const anim = data.animations.find((a) => a.id === toStep.animId);
+      if (anim) {
+        const centers = buildRoute(anim, data).centers;
+        const lo = Math.min(fromStep.animStepIdx, toStep.animStepIdx);
+        const hi = Math.max(fromStep.animStepIdx, toStep.animStepIdx);
+        travel = centers.slice(lo, hi + 1);
+        if (idx < fromIdx) travel = [...travel].reverse();
+      }
+    }
+    if (travel.length === 0) {
+      const anim = data.animations.find((a) => a.id === toStep.animId);
+      const centers = anim ? buildRoute(anim, data).centers : [];
+      travel = [iconPosRef.current, ...centers.slice(0, toStep.animStepIdx + 1)];
+    }
+    if (travel.length < 2) {
+      iconPosRef.current = toStep.point;
+      setIconPos(toStep.point);
+      return;
+    }
+    const animSpeed = data.animations.find((a) => a.id === toStep.animId)?.speed || 1;
+    const effective = speed * animSpeed;
+    const totalDist = polylineLength(travel);
+    const duration = Math.max(420, Math.min(1800, (totalDist * 2.8) / Math.max(0.1, effective)));
+    let startedAt: number | null = null;
+    const frame = (ts: number) => {
+      if (token !== animTokenRef.current) return;
+      if (!startedAt) startedAt = ts;
+      const t = Math.min(1, (ts - startedAt) / duration);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const p = pointAlongPolyline(travel, eased);
+      iconPosRef.current = p;
+      setIconPos(p);
+      if (t < 1) requestAnimationFrame(frame);
+      else {
+        iconPosRef.current = toStep.point;
+        setIconPos(toStep.point);
+      }
+    };
+    requestAnimationFrame(frame);
+    // 백그라운드 탭에서 rAF가 멈추는 경우에도 목적지에 확실히 도착하도록 보장
+    window.setTimeout(() => {
+      if (token !== animTokenRef.current) return;
+      iconPosRef.current = toStep.point;
+      setIconPos(toStep.point);
+    }, duration + 80);
+  };
+
+  const startPreview = (animIds: string[]) => {
+    if (!data) return;
+    const validIds = animIds.filter((id) => {
+      const a = data.animations.find((x) => x.id === id);
+      return a ? buildRoute(a, data).valid : false;
+    });
+    if (validIds.length === 0) {
+      window.alert('재생할 수 있는 애니메이션이 없습니다. 참조하는 노드/연결선이 삭제되지 않았는지 확인하세요.');
+      return;
+    }
+    cancelAnim();
+    const steps = buildSteps(validIds);
+    stepsRef.current = steps;
+    setPreviewSteps(steps);
+    setPreviewAnimIds(validIds);
+    stepIdxRef.current = 0;
+    setStepIdx(0);
+    if (steps[0]) {
+      iconPosRef.current = steps[0].point;
+      setIconPos(steps[0].point);
+    }
+    setPreview(true);
+  };
+
+  const exitPreview = () => {
+    cancelAnim();
+    setPreview(false);
+  };
+
+  const createCombo = () => {
+    if (readonly || comboChecked.length === 0) return;
+    const combo: AnimationCombo = {
+      id: uid(),
+      name: `조합 ${(data?.combos.length || 0) + 1}`,
+      animationIds: [...comboChecked],
+      mode: comboMode,
+    };
+    updateData((d) => {
+      d.combos.push(combo);
+    });
+    setComboChecked([]);
+  };
+
+  /* ---------- 내보내기 ---------- */
+
+  const downloadBlob = (filename: string, blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const selectionBounds = () => {
+    if (selectedNodes.length === 0) return null;
+    const minX = Math.max(0, Math.min(...selectedNodes.map((n) => n.x)) - 24);
+    const minY = Math.max(0, Math.min(...selectedNodes.map((n) => n.y)) - 24);
+    const maxX = Math.min(WORLD_W, Math.max(...selectedNodes.map((n) => n.x + n.w)) + 24);
+    const maxY = Math.min(WORLD_H, Math.max(...selectedNodes.map((n) => n.y + n.h)) + 24);
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  };
+
+  const cropDataUrl = async (dataUrl: string, bounds: { x: number; y: number; w: number; h: number }) => {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = reject;
+      im.src = dataUrl;
+    });
+    const scaleX = img.width / WORLD_W;
+    const scaleY = img.height / WORLD_H;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bounds.w * scaleX));
+    canvas.height = Math.max(1, Math.round(bounds.h * scaleY));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, bounds.x * scaleX, bounds.y * scaleY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  };
+
+  const doExport = async (scope: 'full' | 'selection', format: 'png' | 'jpg' | 'svg' | 'pdf' | 'json') => {
+    setExportOpen(false);
+    if (!data) return;
+    if (format === 'json') {
+      downloadBlob(`${title || 'diagram'}.json`, new Blob([JSON.stringify({ title, data }, null, 2)], { type: 'application/json' }));
+      return;
+    }
+    const el = worldRef.current;
+    if (!el) return;
+    const bounds = scope === 'selection' ? selectionBounds() : null;
+    if (scope === 'selection' && !bounds) {
+      window.alert('내보낼 노드를 먼저 선택하세요.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const selectedIds = new Set(selectedNodeIds);
+      const filter = (node: Node): boolean => {
+        const element = node as HTMLElement;
+        const ds = element.dataset;
+        if (!ds) return true;
+        if (ds.nodeId) return scope === 'full' || selectedIds.has(ds.nodeId);
+        if (ds.edgeLayer !== undefined) return scope === 'full' || selectedNodes.length >= 2;
+        if (ds.routeLayer !== undefined || ds.exportExclude !== undefined) return false;
+        if (ds.groupBox !== undefined) return scope === 'full';
+        return true;
+      };
+      const baseName = title || 'diagram';
+      if (format === 'svg') {
+        let svgText = await toSvg(el, { filter, backgroundColor: '#ffffff' });
+        if (bounds) {
+          svgText = svgText.replace(/width="[^"]*"/, `width="${Math.round(bounds.w)}"`).replace(/height="[^"]*"/, `height="${Math.round(bounds.h)}"`);
+          svgText = svgText.replace(/viewBox="[^"]*"/, `viewBox="${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}"`);
+        }
+        downloadBlob(`${baseName}.svg`, new Blob([svgText], { type: 'image/svg+xml' }));
+      } else if (format === 'png' || format === 'jpg') {
+        const maker = format === 'png' ? toPng : toJpeg;
+        let dataUrl = await maker(el, { filter, pixelRatio: 2, backgroundColor: '#ffffff', quality: 0.92 });
+        if (bounds) dataUrl = await cropDataUrl(dataUrl, bounds);
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = `${baseName}.${format}`;
+        a.click();
+      } else if (format === 'pdf') {
+        let dataUrl = await toPng(el, { filter, pixelRatio: 2, backgroundColor: '#ffffff' });
+        let w = WORLD_W;
+        let h = WORLD_H;
+        if (bounds) {
+          dataUrl = await cropDataUrl(dataUrl, bounds);
+          w = bounds.w;
+          h = bounds.h;
+        }
+        const pdf = new jsPDF({ orientation: w >= h ? 'landscape' : 'portrait', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
+        pdf.addImage(dataUrl, 'PNG', 0, 0, w, h);
+        pdf.save(`${baseName}.pdf`);
+      }
+    } catch (e) {
+      window.alert(e instanceof Error ? `내보내기 실패: ${e.message}` : '내보내기 실패');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  /* ---------- 렌더링 보조 ---------- */
+
+  const groupBBoxes = useMemo(() => {
+    if (!data) return new Map<string, { x: number; y: number; w: number; h: number }>();
+    const map = new Map<string, { x: number; y: number; w: number; h: number }>();
+    data.groups.forEach((g) => {
+      const nodes = g.nodeIds.map((id) => nodeMap.get(id)).filter(Boolean) as DiagramNode[];
+      if (nodes.length === 0) return;
+      const minX = Math.min(...nodes.map((n) => n.x)) - 22;
+      const minY = Math.min(...nodes.map((n) => n.y)) - 22;
+      const maxX = Math.max(...nodes.map((n) => n.x + n.w)) + 22;
+      const maxY = Math.max(...nodes.map((n) => n.y + n.h)) + 22;
+      map.set(g.id, { x: minX, y: minY, w: maxX - minX, h: maxY - minY });
+    });
+    return map;
+  }, [data, nodeMap]);
+
+  const routeInfos = useMemo(() => {
+    if (!data) return new Map<string, RouteInfo>();
+    const map = new Map<string, RouteInfo>();
+    data.animations.forEach((a) => map.set(a.id, buildRoute(a, data)));
+    return map;
+  }, [data]);
+
+  // animateToStep 가 최신 iconPos 를 쓰도록 preview 진입 시 위치 동기화
+  useEffect(() => {
+    if (preview && iconPos) iconPosRef.current = iconPos;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview]);
+
+  const renderNodeContent = (node: DiagramNode) => {
+    if (node.type === 'image') {
+      return (
+        <>
+          <div className="node-title">
+            <span className="node-type-chip">▣</span> {node.title}
+          </div>
+          {node.assetId ? (
+            <img className="node-img" src={`/api/assets/${node.assetId}`} alt={node.title} draggable={false} />
+          ) : (
+            <div className="node-placeholder">이미지를 업로드하거나 붙여넣으세요</div>
+          )}
+        </>
+      );
+    }
+    if (node.type === 'svg') {
+      const clean = node.svgCode ? sanitizeSvg(node.svgCode) : '';
+      return (
+        <>
+          <div className="node-title">
+            <span className="node-type-chip teal">&lt;/&gt;</span> {node.title}
+          </div>
+          {clean ? (
+            <div className="node-svg-wrap" dangerouslySetInnerHTML={{ __html: clean }} />
+          ) : (
+            <div className="node-placeholder">SVG를 붙여넣거나 코드를 입력하세요</div>
+          )}
+        </>
+      );
+    }
+    if (node.type === 'icon') {
+      return (
+        <>
+          <div className="node-title">
+            <span className="node-type-chip">{node.icon || '★'}</span> {node.title}
+          </div>
+          <div className="node-icon-big">{node.icon || '★'}</div>
+          {node.text && <div className="node-text" style={{ textAlign: 'center' }}>{node.text}</div>}
+        </>
+      );
+    }
+    return (
+      <>
+        <div className="node-title">
+          <span className="node-type-chip">{node.icon || 'T'}</span> {node.title}
+        </div>
+        {node.text && <div className="node-text">{node.text}</div>}
+      </>
+    );
+  };
+
+  if (loadError) {
+    return (
+      <div className="loading-screen">
+        <div>
+          <p>{loadError}</p>
+          <button type="button" className="btn ghost" onClick={onBack}>문서 목록으로</button>
+        </div>
+      </div>
+    );
+  }
+  if (!data) {
+    return <div className="loading-screen">문서를 불러오는 중…</div>;
+  }
+
+  const currentAnim = previewSteps[stepIdx]?.animId;
+  const canEdit = !readonly;
+
+  const updateNode = (id: string, partial: Partial<DiagramNode>) => {
+    updateData((d) => {
+      const n = d.nodes.find((x) => x.id === id);
+      if (n) Object.assign(n, partial);
+    });
+  };
+
+  return (
+    <div className="editor-root">
+      <header className="editor-top">
+        {preview ? (
+          <button type="button" className="btn ghost sm" onClick={exitPreview}>✎ 편집으로 돌아가기</button>
+        ) : (
+          <button type="button" className="btn ghost sm" onClick={onBack}>← 문서 목록</button>
+        )}
+        {preview ? (
+          <span style={{ fontWeight: 800 }}>{title}</span>
+        ) : (
+          <input className="doc-title-input" value={title} disabled={readonly} onChange={(e) => setTitle(e.target.value)} aria-label="문서 제목" />
+        )}
+        {!preview && (
+          <span className={`saved ${saveState === 'saving' ? 'saving' : ''}`}>
+            {readonly ? '읽기 전용' : saveState === 'saving' ? '저장 중…' : saveState === 'error' ? '저장 실패' : '실시간 저장됨'}
+          </span>
+        )}
+        <span className="ws-select">{workspace.name} ▾</span>
+        <span className="presence">● {presence}명 접속 중</span>
+        {remoteNotice && <span className="presence" style={{ color: 'var(--teal)' }}>{remoteNotice}</span>}
+        <div className="spacer" style={{ flex: 1 }} />
+        {!preview && (
+          <>
+            <button type="button" className="btn ghost sm" onClick={() => void startPreview(data.animations.map((a) => a.id))} disabled={data.animations.length === 0}>
+              ▶ 프리뷰
+            </button>
+            <div className="export-wrap">
+              <button type="button" className="btn ghost sm" disabled={exporting} onClick={() => setExportOpen((v) => !v)}>
+                {exporting ? '내보내는 중…' : '내보내기 ▾'}
+              </button>
+              {exportOpen && (
+                <div className="export-menu">
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 800, padding: '4px 10px' }}>전체 다이어그램</div>
+                  {(['png', 'jpg', 'svg', 'pdf', 'json'] as const).map((f) => (
+                    <button key={`full-${f}`} type="button" onClick={() => void doExport('full', f)}>
+                      {f.toUpperCase()}으로 내보내기 <small>.{f}</small>
+                    </button>
+                  ))}
+                  <div className="muted" style={{ fontSize: 11, fontWeight: 800, padding: '8px 10px 4px' }}>선택 영역 ({selectedNodes.length}개)</div>
+                  {(['png', 'jpg', 'svg', 'pdf'] as const).map((f) => (
+                    <button key={`sel-${f}`} type="button" onClick={() => void doExport('selection', f)} disabled={selectedNodes.length === 0}>
+                      선택 영역 {f.toUpperCase()} <small>.{f}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+        <div className="user-chip">
+          <span className="avatar">{currentUser.display_name.slice(0, 1).toUpperCase()}</span>
+        </div>
+      </header>
+
+      <div className={`editor-main ${preview ? 'preview' : ''}`}>
+        {!preview && (
+          <aside className="rail" aria-label="편집 도구">
+            <button type="button" className={!connectMode ? 'on' : ''} title="선택" onClick={() => { setConnectMode(false); setPendingSource(null); }}>➤</button>
+            <button type="button" title="텍스트 노드" disabled={!canEdit} onClick={() => addNode('text')}>⊞</button>
+            <button type="button" title="텍스트 입력 노드" disabled={!canEdit} onClick={() => addNode('text', { title: '새 텍스트', icon: 'T' })}>T</button>
+            <button type="button" title="이미지 노드 (파일 선택)" disabled={!canEdit} onClick={() => fileInputRef.current?.click()}>▣</button>
+            <button type="button" title="SVG 노드" disabled={!canEdit} onClick={() => addNode('svg')}>{'</>'}</button>
+            <button type="button" title="아이콘 노드" disabled={!canEdit} onClick={() => addNode('icon')}>★</button>
+            <div className="sep" />
+            <button type="button" className={connectMode ? 'on' : ''} title="노드 연결" disabled={!canEdit} onClick={() => { setConnectMode((v) => !v); setPendingSource(null); }}>⬡</button>
+            <button type="button" title="선택 노드 그룹화" disabled={!canEdit || selectedNodes.length < 2} onClick={groupSelected}>▦</button>
+            <div className="sep" />
+            <button type="button" title="애니메이션 탭" onClick={() => setTab('anim')}>▶</button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.svg"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleFileAsNode(f);
+                e.target.value = '';
+              }}
+            />
+          </aside>
+        )}
+
+        <main
+          className="canvas-area"
+          tabIndex={0}
+          onPaste={(e) => void handlePaste(e)}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setSelectedNodeIds([]);
+              setSelectedEdgeId(null);
+              setPendingSource(null);
+            }
+          }}
+        >
+          {preview && (
+            <>
+              <div className="preview-banner">
+                <span className="dot" />
+                프리뷰 모드 — 단계 목록이나 다음 단계 버튼을 클릭해 진행하세요
+              </div>
+              <aside className="step-list-card">
+                <h4>단계별 진행</h4>
+                <p>각 단계를 클릭하면 아이콘이 해당 위치까지 이동합니다.</p>
+                {previewSteps.map((s, i) => (
+                  <button
+                    key={`${s.animId}-${i}`}
+                    type="button"
+                    className={`step-item ${i === stepIdx ? 'on' : ''} ${i < stepIdx ? 'done' : ''}`}
+                    onClick={() => animateToStep(i)}
+                  >
+                    <span className="num">{i < stepIdx ? '✓' : i + 1}</span>
+                    <span>
+                      <b>{s.label.split('·').slice(1).join('·').trim() || s.label}</b>
+                      <span>{data.animations.find((a) => a.id === s.animId)?.name || ''}</span>
+                    </span>
+                  </button>
+                ))}
+              </aside>
+              <div className="step-controls">
+                <button type="button" className="ctl-btn" onClick={() => animateToStep(0)}>처음부터</button>
+                <button type="button" className="ctl-btn" disabled={stepIdx === 0} onClick={() => animateToStep(stepIdx - 1)}>◀ 이전</button>
+                <div className="now">
+                  <b>{previewSteps[stepIdx]?.label.split('·').slice(1).join('·').trim() || '준비'}</b>
+                  <span>{previewSteps.length ? `${stepIdx + 1} / ${previewSteps.length} 단계` : ''}</span>
+                </div>
+                <button type="button" className="ctl-btn next" disabled={stepIdx >= previewSteps.length - 1} onClick={() => animateToStep(stepIdx + 1)}>
+                  다음 단계 ▶
+                </button>
+                <div className="divider-v" />
+                <div className="speed-group dark" aria-label="애니메이션 속도">
+                  {[0.5, 1, 1.5, 2].map((v) => (
+                    <button key={v} type="button" className={`speed-btn ${speed === v ? 'on' : ''}`} onClick={() => setSpeed(v)}>
+                      {v}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="world-scale" style={{ width: WORLD_W * zoom, height: WORLD_H * zoom }}>
+            <div
+              ref={worldRef}
+              className="world"
+              style={{ transform: `scale(${zoom})` }}
+              onPointerDown={(e) => {
+                if (e.target === e.currentTarget) {
+                  setSelectedNodeIds([]);
+                  setSelectedEdgeId(null);
+                }
+              }}
+            >
+              {/* 그룹 */}
+              {data.groups.map((g) => {
+                const box = groupBBoxes.get(g.id);
+                if (!box) return null;
+                return (
+                  <div
+                    key={g.id}
+                    data-group-box="true"
+                    className="group-box-render"
+                    style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+                  >
+                    <span className="group-label">{g.name}</span>
+                  </div>
+                );
+              })}
+
+              {/* 연결선 */}
+              <svg className="edge-svg" data-edge-layer="true" width={WORLD_W} height={WORLD_H} viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}>
+                <defs>
+                  <marker id="arrowHead" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M1,1 L11,6 L1,11 Z" fill="#6366f1" />
+                  </marker>
+                  <marker id="arrowHeadStart" markerWidth="12" markerHeight="12" refX="3" refY="6" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M11,1 L1,6 L11,11 Z" fill="#6366f1" />
+                  </marker>
+                  <linearGradient id="edgeGrad" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stopColor="#818cf8" />
+                    <stop offset="0.55" stopColor="#94a3b8" />
+                    <stop offset="1" stopColor="#2dd4bf" />
+                  </linearGradient>
+                </defs>
+                {data.edges.map((edge) => {
+                  const d = edgePathD(edge, nodeMap);
+                  if (!d) return null;
+                  const sNode = nodeMap.get(edge.source);
+                  const tNode = nodeMap.get(edge.target);
+                  const mid = sNode && tNode ? { x: (nodeCenter(sNode).x + nodeCenter(tNode).x) / 2, y: (nodeCenter(sNode).y + nodeCenter(tNode).y) / 2 - 10 } : null;
+                  return (
+                    <g key={edge.id}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={16}
+                        style={{ cursor: preview ? 'default' : 'pointer' }}
+                        onClick={(ev) => {
+                          if (preview || readonly) return;
+                          ev.stopPropagation();
+                          setSelectedEdgeId(edge.id);
+                          setSelectedNodeIds([]);
+                        }}
+                      />
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={selectedEdgeId === edge.id ? '#4f46e5' : 'url(#edgeGrad)'}
+                        strokeWidth={selectedEdgeId === edge.id ? 3.4 : 2.6}
+                        pointerEvents="none"
+                        className={edge.arrow === 'one' ? 'edge-flow' : undefined}
+                        markerEnd={edge.arrow !== 'none' ? 'url(#arrowHead)' : undefined}
+                        markerStart={edge.arrow === 'two' ? 'url(#arrowHeadStart)' : undefined}
+                      />
+                      {edge.label && mid && (
+                        <text x={mid.x} y={mid.y} textAnchor="middle" fontSize="12" fontWeight="700" fill="#4f46e5" pointerEvents="none">
+                          {edge.label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* 애니메이션 경로 */}
+              <svg className="route-svg" data-route-layer="true" width={WORLD_W} height={WORLD_H} viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}>
+                <defs>
+                  <marker id="arrowTealHead" markerWidth="12" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M1,1 L11,6 L1,11 Z" fill="#0d9488" />
+                  </marker>
+                  <linearGradient id="routeGrad" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stopColor="#2dd4bf" />
+                    <stop offset="1" stopColor="#0d9488" />
+                  </linearGradient>
+                </defs>
+                {(preview ? previewAnimIds : data.animations.map((a) => a.id)).map((aid) => {
+                  const route = routeInfos.get(aid);
+                  const anim = data.animations.find((a) => a.id === aid);
+                  if (!route || !route.valid || !anim) return null;
+                  const isCurrent = preview && currentAnim === aid;
+                  const d = route.points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+                  return (
+                    <path
+                      key={aid}
+                      d={d}
+                      fill="none"
+                      stroke="url(#routeGrad)"
+                      strokeWidth={isCurrent ? 3.4 : 2.4}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      opacity={preview ? (isCurrent ? 0.95 : 0.35) : 0.4}
+                      className="anim-route"
+                      markerEnd="url(#arrowTealHead)"
+                    />
+                  );
+                })}
+              </svg>
+              {!preview &&
+                data.animations.map((anim) => {
+                  const route = routeInfos.get(anim.id);
+                  if (!route?.valid || !route.labelMid) return null;
+                  return (
+                    <div key={`lbl-${anim.id}`} data-export-exclude="true" className="route-label-wrap" style={{ left: route.labelMid.x, top: route.labelMid.y + 12 }}>
+                      {anim.name}
+                    </div>
+                  );
+                })}
+              {preview &&
+                previewAnimIds.map((aid) => {
+                  const route = routeInfos.get(aid);
+                  const anim = data.animations.find((a) => a.id === aid);
+                  if (!route?.valid || !route.labelMid || currentAnim !== aid) return null;
+                  return (
+                    <div key={`plbl-${aid}`} data-export-exclude="true" className="route-label-wrap" style={{ left: route.labelMid.x, top: route.labelMid.y + 12 }}>
+                      {anim?.name}
+                    </div>
+                  );
+                })}
+
+              {/* 노드 */}
+              {data.nodes.map((node) => (
+                <div
+                  key={node.id}
+                  data-node-id={node.id}
+                  className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${readonly ? 'readonly' : ''}`}
+                  style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: 10 + node.z }}
+                  onPointerDown={(e) => handleNodePointerDown(e, node)}
+                >
+                  {renderNodeContent(node)}
+                  {node.url && <span className="node-url">🔗 {node.url}</span>}
+                </div>
+              ))}
+
+              {/* 이동 아이콘 */}
+              {preview && iconPos && (
+                <div
+                  className="moving-icon"
+                  data-export-exclude="true"
+                  style={{ left: iconPos.x, top: iconPos.y }}
+                  onClick={() => animateToStep(stepIdx + 1)}
+                  title="다음 단계"
+                >
+                  ▶
+                </div>
+              )}
+            </div>
+          </div>
+
+          {!preview && (
+            <>
+              <div className="zoom">
+                <button type="button" onClick={() => setZoom((z) => Math.max(0.3, +(z - 0.1).toFixed(2)))}>−</button>
+                <span>{Math.round(zoom * 100)}%</span>
+                <button type="button" onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}>+</button>
+              </div>
+              <div className="canvas-hint">
+                {connectMode
+                  ? pendingSource
+                    ? '연결할 대상 노드를 클릭하세요'
+                    : '연결 시작 노드를 클릭하세요'
+                  : '노드를 드래그해 이동 · 텍스트/이미지/SVG 붙여넣기(Ctrl+V) 가능'}
+              </div>
+            </>
+          )}
+        </main>
+
+        {!preview && (
+          <aside className="inspector">
+            <div className="insp-tabs">
+              <button type="button" className={tab === 'props' ? 'on' : ''} onClick={() => setTab('props')}>속성</button>
+              <button type="button" className={tab === 'anim' ? 'on' : ''} onClick={() => setTab('anim')}>애니메이션</button>
+            </div>
+
+            {tab === 'props' ? (
+              <div className="insp-body">
+                {selectedEdge ? (
+                  <>
+                    <h4>선택된 연결선</h4>
+                    <div className="field">
+                      <label>라벨</label>
+                      <input
+                        value={selectedEdge.label}
+                        disabled={readonly}
+                        onChange={(e) =>
+                          updateData((d) => {
+                            const ed = d.edges.find((x) => x.id === selectedEdge.id);
+                            if (ed) ed.label = e.target.value;
+                          })
+                        }
+                        placeholder="연결선 설명 (선택)"
+                      />
+                    </div>
+                    <h4>화살표 방향</h4>
+                    <div className="seg cols3">
+                      {(['none', 'one', 'two'] as const).map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          className={selectedEdge.arrow === a ? 'on' : ''}
+                          disabled={readonly}
+                          onClick={() =>
+                            updateData((d) => {
+                              const ed = d.edges.find((x) => x.id === selectedEdge.id);
+                              if (ed) ed.arrow = a;
+                            })
+                          }
+                        >
+                          {a === 'none' ? '없음' : a === 'one' ? '단방향 →' : '양방향 ↔'}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="desc" style={{ marginTop: 12 }}>
+                      {nodeMap.get(selectedEdge.source)?.title || '?'} → {nodeMap.get(selectedEdge.target)?.title || '?'}
+                    </p>
+                    <button type="button" className="btn teal sm" style={{ width: '100%' }} disabled={readonly} onClick={createAnimationFromEdge}>
+                      이 연결선 따라 애니메이션 만들기
+                    </button>
+                    <button type="button" className="btn danger sm" style={{ width: '100%', marginTop: 9 }} disabled={readonly} onClick={deleteSelection}>
+                      연결선 삭제
+                    </button>
+                  </>
+                ) : selectedNode ? (
+                  <>
+                    <h4>선택된 노드</h4>
+                    <div className="field">
+                      <label>노드 이름</label>
+                      <input value={selectedNode.title} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { title: e.target.value })} />
+                    </div>
+                    <h4>노드 콘텐츠 유형</h4>
+                    <div className="seg">
+                      {(['text', 'image', 'svg', 'icon'] as NodeType[]).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className={selectedNode.type === t ? 'on' : ''}
+                          disabled={readonly}
+                          onClick={() => updateNode(selectedNode.id, { type: t })}
+                        >
+                          {t === 'text' ? '텍스트' : t === 'image' ? '이미지' : t === 'svg' ? 'SVG' : '아이콘'}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="field" style={{ marginTop: 14 }}>
+                      <label>텍스트</label>
+                      <textarea rows={3} value={selectedNode.text} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { text: e.target.value })} />
+                    </div>
+                    {(selectedNode.type === 'text' || selectedNode.type === 'icon') && (
+                      <div className="field">
+                        <label>{selectedNode.type === 'icon' ? '아이콘 문자' : '아이콘/마커 문자'}</label>
+                        <input value={selectedNode.icon || ''} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { icon: e.target.value })} placeholder="★ ▶ ● 등" />
+                      </div>
+                    )}
+                    {selectedNode.type === 'image' && (
+                      <div className="field">
+                        <label>이미지 파일 (10MB 이하)</label>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={readonly}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            if (f.size > 10 * 1024 * 1024) { window.alert('파일당 최대 10MB입니다.'); return; }
+                            void api.uploadAsset(f, workspace.id, docId).then((asset) => updateNode(selectedNode.id, { assetId: asset.id, type: 'image' }));
+                            e.target.value = '';
+                          }}
+                        />
+                      </div>
+                    )}
+                    {selectedNode.type === 'svg' && (
+                      <div className="field">
+                        <label>SVG 코드</label>
+                        <textarea
+                          className="code-area"
+                          rows={6}
+                          value={selectedNode.svgCode || ''}
+                          disabled={readonly}
+                          onChange={(e) => updateNode(selectedNode.id, { svgCode: e.target.value })}
+                          placeholder="<svg ...>...</svg>"
+                        />
+                        <input
+                          type="file"
+                          accept="image/svg+xml,.svg"
+                          disabled={readonly}
+                          style={{ marginTop: 9 }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            if (f.size > 10 * 1024 * 1024) { window.alert('파일당 최대 10MB입니다.'); return; }
+                            void f.text().then((code) => updateNode(selectedNode.id, { svgCode: sanitizeSvg(code), type: 'svg' }));
+                            e.target.value = '';
+                          }}
+                        />
+                      </div>
+                    )}
+                    <h4>크기</h4>
+                    <div className="size-grid">
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label>너비</label>
+                        <input type="number" value={selectedNode.w} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { w: Math.max(60, Number(e.target.value) || 60) })} />
+                      </div>
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label>높이</label>
+                        <input type="number" value={selectedNode.h} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { h: Math.max(44, Number(e.target.value) || 44) })} />
+                      </div>
+                    </div>
+                    <h4>외부 URL</h4>
+                    <div className="field">
+                      <input value={selectedNode.url} disabled={readonly} onChange={(e) => updateNode(selectedNode.id, { url: e.target.value })} placeholder="https://example.com" />
+                    </div>
+                    <h4>노드 앞/뒤 이동</h4>
+                    <div className="layer-grid">
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('back')}>맨 뒤로 보내기</button>
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('backward')}>한 단계 뒤로</button>
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('forward')}>한 단계 앞으로</button>
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('front')}>맨 앞으로</button>
+                    </div>
+                    {selectedNode.groupId && (
+                      <>
+                        <h4>그룹</h4>
+                        <div className="group-info">
+                          <b>{data.groups.find((g) => g.id === selectedNode.groupId)?.name || '그룹'}</b>
+                          <span>이 노드는 그룹에 속해 있습니다. 그룹은 그룹 단위로 이동합니다.</span>
+                        </div>
+                        <button type="button" className="btn ghost sm" style={{ width: '100%', marginTop: 9 }} disabled={readonly} onClick={() => ungroup(selectedNode.groupId!)}>
+                          그룹 해제
+                        </button>
+                      </>
+                    )}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+                      <button type="button" className="btn ghost sm" style={{ flex: 1 }} disabled={readonly} onClick={duplicateSelection}>복제</button>
+                      <button type="button" className="btn danger sm" style={{ flex: 1 }} disabled={readonly} onClick={deleteSelection}>삭제</button>
+                    </div>
+                  </>
+                ) : selectedNodes.length > 1 ? (
+                  <>
+                    <h4>{selectedNodes.length}개 노드 선택됨</h4>
+                    <p className="desc">선택한 순서가 애니메이션 경로의 순서가 됩니다.</p>
+                    <div className="layer-grid">
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('back')}>맨 뒤로</button>
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('forward')}>한 단계 앞으로</button>
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => applyZOrder('front')}>맨 앞으로</button>
+                      <button type="button" className="btn ghost sm" disabled={readonly} onClick={duplicateSelection}>복제</button>
+                    </div>
+                    <button type="button" className="btn primary sm" style={{ width: '100%', marginTop: 12 }} disabled={readonly} onClick={groupSelected}>
+                      그룹으로 묶기
+                    </button>
+                    <button type="button" className="btn teal sm" style={{ width: '100%', marginTop: 9 }} disabled={readonly} onClick={createAnimationFromSelection}>
+                      선택 순서로 애니메이션 만들기
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h4>아무것도 선택되지 않음</h4>
+                    <p className="desc">
+                      노드를 클릭해 선택하고, 드래그해 이동하세요. 연결 모드에서는 노드 두 개를 순서대로 클릭하면 연결됩니다.
+                      캔버스에서 Ctrl+V로 텍스트·이미지·SVG를 붙여넣을 수도 있습니다.
+                    </p>
+                    <button type="button" className="btn primary sm" style={{ width: '100%' }} disabled={readonly} onClick={() => addNode('text')}>
+                      + 텍스트 노드 추가
+                    </button>
+                  </>
+                )}
+
+                {data.groups.length > 0 && (
+                  <>
+                    <h4>그룹 목록</h4>
+                    {data.groups.map((g) => (
+                      <div className="insp-list-item" key={g.id}>
+                        <b>{g.name}</b>
+                        <span>
+                          {g.nodeIds.map((id) => nodeMap.get(id)?.title || '?').join(', ')}
+                        </span>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            onClick={() => {
+                              setSelectedNodeIds(g.nodeIds);
+                              setSelectedEdgeId(null);
+                            }}
+                          >
+                            선택
+                          </button>
+                          <button type="button" className="btn ghost sm" disabled={readonly} onClick={() => ungroup(g.id)}>그룹 해제</button>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="insp-body">
+                <h4>애니메이션</h4>
+                <p className="desc">
+                  애니메이션은 문서에 저장됩니다. 수동 재생(개별/조합/단계별)만 제공하며, 속도는 프리뷰에서 조절합니다.
+                </p>
+                <button type="button" className="btn teal sm" style={{ width: '100%' }} disabled={readonly} onClick={createAnimationFromSelection}>
+                  선택 노드 순서로 애니메이션 만들기
+                </button>
+                <p className="desc" style={{ marginTop: 8 }}>노드를 2개 이상 선택한 뒤 누르세요. 연결선을 선택하면 연결선 따라 만들 수도 있습니다.</p>
+
+                <h4>개별 애니메이션 ({data.animations.length})</h4>
+                {data.animations.length === 0 && <p className="desc">아직 애니메이션이 없습니다.</p>}
+                {data.animations.map((anim) => {
+                  const valid = animValid(anim);
+                  const inCombo = comboChecked.includes(anim.id);
+                  return (
+                    <div className="anim-item" key={anim.id}>
+                      <div className="head">
+                        <button type="button" className="play" disabled={!valid} onClick={() => startPreview([anim.id])} title="개별 재생">▶</button>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <b>
+                            {anim.name}
+                            {!valid && <span className="badge-invalid">참조 오류</span>}
+                          </b>
+                          <span className="sub">
+                            {anim.path.kind === 'edge'
+                              ? `연결선: ${nodeMap.get(anim.path.nodeIds[0])?.title || '?'} → ${nodeMap.get(anim.path.nodeIds[1])?.title || '?'}`
+                              : anim.path.nodeIds.map((id) => nodeMap.get(id)?.title || '?').join(' → ')}
+                          </span>
+                        </div>
+                        <button type="button" className="btn danger sm" disabled={readonly} onClick={() => {
+                          updateData((d) => {
+                            d.animations = d.animations.filter((a) => a.id !== anim.id);
+                            d.combos.forEach((c) => { c.animationIds = c.animationIds.filter((id) => id !== anim.id); });
+                          });
+                          setComboChecked((prev) => prev.filter((id) => id !== anim.id));
+                        }}>삭제</button>
+                      </div>
+                      <div className="anim-fields">
+                        <div className="row2">
+                          <select
+                            className="plain-input"
+                            value={anim.moving.kind}
+                            disabled={readonly}
+                            onChange={(e) => updateAnim(anim.id, (a) => { a.moving.kind = e.target.value as MovingKind; })}
+                          >
+                            <option value="icon">아이콘</option>
+                            <option value="dot">점</option>
+                            <option value="text">텍스트</option>
+                            <option value="image">이미지</option>
+                            <option value="svg">SVG</option>
+                          </select>
+                          <select
+                            className="plain-input"
+                            value={anim.speed}
+                            disabled={readonly}
+                            onChange={(e) => updateAnim(anim.id, (a) => { a.speed = Number(e.target.value); })}
+                            title="이 애니메이션 자체 속도"
+                          >
+                            {[0.5, 1, 1.5, 2].map((v) => (
+                              <option key={v} value={v}>{v}×</option>
+                            ))}
+                          </select>
+                        </div>
+                        {(anim.moving.kind === 'icon' || anim.moving.kind === 'dot') && (
+                          <input
+                            className="plain-input"
+                            value={anim.moving.label}
+                            disabled={readonly}
+                            onChange={(e) => updateAnim(anim.id, (a) => { a.moving.label = e.target.value; })}
+                            placeholder="이동 아이콘 문자 (▶ ★ ●)"
+                          />
+                        )}
+                        {anim.moving.kind === 'text' && (
+                          <input
+                            className="plain-input"
+                            value={anim.moving.text}
+                            disabled={readonly}
+                            onChange={(e) => updateAnim(anim.id, (a) => { a.moving.text = e.target.value; })}
+                            placeholder="이동 텍스트"
+                          />
+                        )}
+                        {anim.moving.kind === 'image' && (
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={readonly}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              void api.uploadAsset(f, workspace.id, docId).then((asset) =>
+                                updateAnim(anim.id, (a) => { a.moving.assetId = asset.id; }),
+                              );
+                              e.target.value = '';
+                            }}
+                          />
+                        )}
+                        {anim.moving.kind === 'svg' && (
+                          <textarea
+                            className="plain-input code-area"
+                            rows={3}
+                            value={anim.moving.svgCode || ''}
+                            disabled={readonly}
+                            onChange={(e) => updateAnim(anim.id, (a) => { a.moving.svgCode = e.target.value; })}
+                            placeholder="<svg ...>...</svg>"
+                          />
+                        )}
+                        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: 'var(--muted)' }}>
+                          <input
+                            type="checkbox"
+                            checked={inCombo}
+                            onChange={(e) =>
+                              setComboChecked((prev) => (e.target.checked ? [...prev, anim.id] : prev.filter((id) => id !== anim.id)))
+                            }
+                          />
+                          조합에 포함
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <h4>조합 재생</h4>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                  <select className="plain-input" style={{ flex: 1 }} value={comboMode} onChange={(e) => setComboMode(e.target.value as 'sequential' | 'concurrent')}>
+                    <option value="sequential">순차 재생</option>
+                    <option value="concurrent">동시 재생(순차 표시)</option>
+                  </select>
+                  <button type="button" className="btn primary sm" disabled={readonly || comboChecked.length === 0} onClick={createCombo}>
+                    조합 만들기 ({comboChecked.length})
+                  </button>
+                </div>
+                {data.combos.map((combo) => (
+                  <div className="anim-item combo" key={combo.id}>
+                    <div className="head">
+                      <button type="button" className="play" onClick={() => startPreview(combo.animationIds)} title="조합 재생">▶</button>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <b>{combo.name}</b>
+                        <span className="sub">
+                          {combo.mode === 'sequential' ? '순차' : '동시'} · {combo.animationIds.length}개 애니메이션
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn danger sm"
+                        disabled={readonly}
+                        onClick={() =>
+                          updateData((d) => {
+                            d.combos = d.combos.filter((c) => c.id !== combo.id);
+                          })
+                        }
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                <h4>프리뷰 속도</h4>
+                <p className="desc">단계 이동 속도는 프리뷰 컨트롤과 여기서 함께 조절됩니다.</p>
+                <div className="speed-group" aria-label="애니메이션 속도">
+                  {[0.5, 1, 1.5, 2].map((v) => (
+                    <button key={v} type="button" className={`speed-btn ${speed === v ? 'on' : ''}`} onClick={() => setSpeed(v)}>
+                      {v}×
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn teal sm"
+                  style={{ width: '100%', marginTop: 14 }}
+                  disabled={data.animations.length === 0}
+                  onClick={() => startPreview(data.animations.map((a) => a.id))}
+                >
+                  ▶ 전체 애니메이션 단계별 프리뷰
+                </button>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {!preview && (
+        <footer className="statusbar">
+          <span>캔버스 <b>1200 × 720</b></span>
+          <span>노드 <b>{data.nodes.length}</b></span>
+          <span>연결선 <b>{data.edges.length}</b></span>
+          <span>그룹 <b>{data.groups.length}</b></span>
+          <span>애니메이션 <b>{data.animations.length}</b> · 조합 <b>{data.combos.length}</b></span>
+          <span>워크스페이스 <b>{workspace.name}</b> ({workspace.my_role})</span>
+          <span>{readonly ? '읽기 전용으로 열람 중' : '개인 작업도 실시간으로 자동 저장됩니다'}</span>
+        </footer>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,724 @@
+import { useEffect, useState } from 'react';
+import { api, getToken } from './api';
+import Editor from './Editor';
+import type { DocSummary, MemberEntry, User, Workspace } from './types';
+import { emptyDiagram } from './types';
+
+type Screen = 'auth' | 'workspaces' | 'documents' | 'editor';
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [screen, setScreen] = useState<Screen>('auth');
+  const [currentWs, setCurrentWs] = useState<Workspace | null>(null);
+  const [currentDocId, setCurrentDocId] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      if (!getToken()) {
+        setChecking(false);
+        return;
+      }
+      const me = await api.me();
+      if (me) {
+        setUser(me);
+        setScreen('workspaces');
+      }
+      setChecking(false);
+    })();
+  }, []);
+
+  const logout = async () => {
+    await api.logout();
+    setUser(null);
+    setScreen('auth');
+    setCurrentWs(null);
+    setCurrentDocId(null);
+  };
+
+  if (checking) return <div className="loading-screen">로딩 중…</div>;
+
+  if (!user || screen === 'auth') {
+    return (
+      <AuthPage
+        onAuthed={(u) => {
+          setUser(u);
+          setScreen('workspaces');
+        }}
+      />
+    );
+  }
+
+  if (screen === 'editor' && currentWs && currentDocId) {
+    return (
+      <Editor
+        key={currentDocId}
+        currentUser={user}
+        workspace={currentWs}
+        docId={currentDocId}
+        onBack={() => setScreen('documents')}
+      />
+    );
+  }
+
+  if (screen === 'documents' && currentWs) {
+    return (
+      <DocumentsPage
+        user={user}
+        workspace={currentWs}
+        onBack={() => setScreen('workspaces')}
+        onOpenDoc={(docId) => {
+          setCurrentDocId(docId);
+          setScreen('editor');
+        }}
+        onLogout={logout}
+        onWorkspaceChanged={setCurrentWs}
+      />
+    );
+  }
+
+  return (
+    <WorkspacesPage
+      user={user}
+      onEnter={(ws) => {
+        setCurrentWs(ws);
+        setScreen('documents');
+      }}
+      onLogout={logout}
+    />
+  );
+}
+
+function TopBar({ user, onLogout, left }: { user: User; onLogout: () => void; left?: React.ReactNode }) {
+  return (
+    <header className="topbar">
+      {left}
+      <div className="logo">
+        <span className="logo-mark">S</span> Sanda Proto
+      </div>
+      <div className="spacer" />
+      <div className="user-chip">
+        <span>
+          {user.display_name} ({user.username})
+        </span>
+        <span className="avatar">{user.display_name.slice(0, 1).toUpperCase()}</span>
+      </div>
+      <button type="button" className="btn ghost sm" onClick={onLogout}>
+        로그아웃
+      </button>
+    </header>
+  );
+}
+
+/* ---------------- 로그인 / 회원가입 ---------------- */
+
+function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
+  const [tab, setTab] = useState<'login' | 'signup'>('login');
+  const [loginId, setLoginId] = useState('user1');
+  const [password, setPassword] = useState('1234');
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const doLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const u = await api.login(loginId.trim(), password);
+      onAuthed(u);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '로그인 실패');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const u = await api.register(username.trim(), signupPassword, displayName.trim());
+      onAuthed(u);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '회원가입 실패');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="auth">
+      <div className="auth-brand">
+        <div className="orb orb1" />
+        <div className="orb orb2" />
+        <div className="orb orb3" />
+        <div className="bg-dots" />
+        <div className="logo">
+          <span className="logo-mark">S</span> Sanda Proto
+        </div>
+        <h1>
+          노드를 연결하고,
+          <br />
+          흐름을 <span className="grad-text">애니메이션</span>으로
+          <br />
+          보여주는 프로토타이핑 툴
+        </h1>
+        <p>화면과 객체를 노드로 배치하고 연결한 뒤, 아이콘이 경로를 따라 움직이는 시각화 애니메이션까지 한 문서에서 만들고 실행할 수 있습니다.</p>
+        <div className="auth-feats">
+          <ul>
+            <li><span className="feat-ic">⬡</span> N:M 노드 연결과 그룹화</li>
+            <li><span className="feat-ic">▶</span> 연결선과 다른 커스텀 애니메이션 경로 · 단계별 진행</li>
+            <li><span className="feat-ic">▣</span> 이미지·SVG 붙여넣기와 PNG/JPG/SVG/PDF 내보내기</li>
+          </ul>
+        </div>
+        <div className="auth-visual">
+          <svg viewBox="0 0 460 112" width="100%" aria-hidden="true">
+            <defs>
+              <marker id="bh" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#a5b4fc" /></marker>
+              <marker id="bhT" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#5eead4" /></marker>
+              <linearGradient id="brandNode" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#ffffff" stopOpacity=".22" />
+                <stop offset="1" stopColor="#ffffff" stopOpacity=".08" />
+              </linearGradient>
+            </defs>
+            <g className="float-a">
+              <rect x="6" y="36" width="96" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc" />
+              <text x="54" y="62" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">시작</text>
+            </g>
+            <g className="float-b">
+              <rect x="172" y="16" width="122" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc" />
+              <text x="233" y="42" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">로그인 화면</text>
+            </g>
+            <g className="float-c">
+              <rect x="172" y="70" width="122" height="42" rx="12" fill="url(#brandNode)" stroke="#a5b4fc" />
+              <text x="233" y="96" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">회원가입</text>
+            </g>
+            <g className="float-b">
+              <rect x="352" y="36" width="104" height="42" rx="12" fill="#fff" />
+              <text x="404" y="62" textAnchor="middle" fill="#3730a3" fontSize="14" fontWeight="800">성공 페이지</text>
+            </g>
+            <path d="M102,55 L172,39" stroke="#a5b4fc" strokeWidth="2" markerEnd="url(#bh)" />
+            <path d="M102,59 L172,91" stroke="#a5b4fc" strokeWidth="2" markerEnd="url(#bh)" />
+            <path d="M294,91 C332,91 332,57 352,57" stroke="#5eead4" strokeWidth="2" strokeDasharray="5 4" fill="none" markerEnd="url(#bhT)" />
+          </svg>
+        </div>
+      </div>
+
+      <div className="auth-side">
+        <div className="auth-card">
+          <div className="auth-tabs">
+            <button type="button" className={tab === 'login' ? 'on' : ''} onClick={() => { setTab('login'); setError(''); }}>로그인</button>
+            <button type="button" className={tab === 'signup' ? 'on' : ''} onClick={() => { setTab('signup'); setError(''); }}>회원가입</button>
+          </div>
+
+          {error && <div className="error-box">{error}</div>}
+
+          {tab === 'login' ? (
+            <form onSubmit={doLogin}>
+              <h2>다시 오신 것을 환영합니다</h2>
+              <p className="sub">계정으로 로그인하면 내 워크스페이스와 문서에 접근할 수 있습니다.</p>
+              <div className="field">
+                <label htmlFor="loginId">아이디 또는 이메일</label>
+                <input id="loginId" value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="user1" />
+              </div>
+              <div className="field">
+                <label htmlFor="password">비밀번호</label>
+                <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </div>
+              <div className="auth-row">
+                <label><input type="checkbox" defaultChecked /> 로그인 상태 유지</label>
+                <span className="muted">비밀번호 찾기 (준비 중)</span>
+              </div>
+              <button type="submit" className="btn primary" disabled={busy}>
+                {busy ? '로그인 중…' : '로그인하고 워크스페이스 열기'}
+              </button>
+              <div className="test-hint">
+                테스트 계정: <code>user1</code> ~ <code>user10</code> / 비밀번호 <code>1234</code>
+                <br />
+                예) <code>user1</code> 로 로그인하면 예제 워크스페이스가 열리고, <code>user2</code>는 그 워크스페이스의 편집 멤버로 공유되어 있습니다.
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={doSignup}>
+              <h2>새 계정 만들기</h2>
+              <p className="sub">가입하면 첫 워크스페이스를 바로 만들어 드립니다.</p>
+              <div className="field">
+                <label htmlFor="suUsername">아이디</label>
+                <input id="suUsername" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="myname" />
+              </div>
+              <div className="field">
+                <label htmlFor="suDisplay">표시 이름</label>
+                <input id="suDisplay" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="홍길동" />
+              </div>
+              <div className="field">
+                <label htmlFor="suPassword">비밀번호</label>
+                <input id="suPassword" type="password" value={signupPassword} onChange={(e) => setSignupPassword(e.target.value)} placeholder="4자 이상" />
+              </div>
+              <button type="submit" className="btn primary" disabled={busy}>
+                {busy ? '가입 중…' : '가입하고 시작하기'}
+              </button>
+            </form>
+          )}
+
+          <div className="divider">SNS 로그인</div>
+          <div className="sns-row">
+            <button type="button" className="sns-btn" disabled>Google<span className="soon">OAuth 예정</span></button>
+            <button type="button" className="sns-btn" disabled>Kakao<span className="soon">OAuth 예정</span></button>
+            <button type="button" className="sns-btn" disabled>Naver<span className="soon">OAuth 예정</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 워크스페이스 ---------------- */
+
+function WorkspacesPage({ user, onEnter, onLogout }: { user: User; onEnter: (ws: Workspace) => void; onLogout: () => void }) {
+  const [list, setList] = useState<Workspace[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [shareWs, setShareWs] = useState<Workspace | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      setList(await api.listWorkspaces());
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '워크스페이스 로드 실패');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  return (
+    <div>
+      <TopBar user={user} onLogout={onLogout} />
+      <main className="container">
+        <div className="page-head">
+          <h1>내 워크스페이스</h1>
+          <p>작업공간은 워크스페이스 단위로 나뉩니다. 공유받은 워크스페이스는 역할과 함께 표시됩니다.</p>
+        </div>
+        {error && <div className="error-box" style={{ marginTop: 18 }}>{error}</div>}
+        {loading ? (
+          <p className="muted" style={{ marginTop: 28 }}>워크스페이스를 불러오는 중…</p>
+        ) : (
+          <div className="ws-grid">
+            {list.map((ws, i) => (
+              <article className="ws-card" key={ws.id}>
+                <div className={`ws-icon ${i % 3 === 1 ? 'teal' : i % 3 === 2 ? 'amber' : ''}`}>{ws.my_role === 'owner' ? '▣' : '⬡'}</div>
+                <h3>
+                  {ws.name}
+                  <span className={`role-badge ${ws.my_role === 'viewer' ? 'viewer' : ''}`}>
+                    {ws.my_role === 'owner' ? '소유자' : ws.my_role === 'editor' ? '편집자' : '뷰어'}
+                  </span>
+                </h3>
+                <p>{ws.description || '설명이 없습니다.'}</p>
+                <div className="ws-meta">
+                  <span>문서 {ws.document_count}개 · 멤버 {ws.member_count}명</span>
+                  <span>수정: {new Date(ws.updated_at).toLocaleDateString('ko-KR')}</span>
+                </div>
+                <div className="ws-actions">
+                  <button type="button" className="btn primary" onClick={() => onEnter(ws)}>진입</button>
+                  {ws.my_role === 'owner' && (
+                    <button type="button" className="btn ghost" onClick={() => setShareWs(ws)}>공유</button>
+                  )}
+                  {ws.my_role === 'owner' && (
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={async () => {
+                        if (!window.confirm(`'${ws.name}' 워크스페이스를 삭제할까요? 문서도 함께 삭제됩니다.`)) return;
+                        await api.deleteWorkspace(ws.id);
+                        void load();
+                      }}
+                    >
+                      삭제
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+            <div className="ws-create" onClick={() => setCreateOpen(true)}>
+              <div>
+                <div className="plus">+</div>
+                <h3>새 워크스페이스 만들기</h3>
+                <p>이름을 입력해 새 작업공간을 만들고<br />문서를 분리해 관리할 수 있습니다.</p>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {createOpen && (
+        <CreateWorkspaceModal
+          onClose={() => setCreateOpen(false)}
+          onCreated={async (ws) => {
+            setCreateOpen(false);
+            await load();
+            onEnter(ws);
+          }}
+        />
+      )}
+      {shareWs && <ShareModal workspace={shareWs} currentUser={user} onClose={() => setShareWs(null)} />}
+    </div>
+  );
+}
+
+function CreateWorkspaceModal({ onClose, onCreated }: { onClose: () => void; onCreated: (ws: Workspace) => void }) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [error, setError] = useState('');
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const ws = await api.createWorkspace(name.trim(), description.trim());
+      onCreated(ws);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '생성 실패');
+    }
+  };
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h2>새 워크스페이스</h2>
+        <p className="sub">워크스페이스는 문서와 멤버를 묶는 작업공간입니다. 만든 뒤에는 유저를 검색해 멤버를 등록할 수 있습니다.</p>
+        {error && <div className="error-box">{error}</div>}
+        <div className="field">
+          <label>워크스페이스 이름</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 제품 기획" autoFocus />
+        </div>
+        <div className="field">
+          <label>설명 (선택)</label>
+          <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="이 작업공간의 목적" />
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>취소</button>
+          <button type="submit" className="btn primary" disabled={!name.trim()}>만들고 진입</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* ---------------- 공유 / 멤버 ---------------- */
+
+function ShareModal({ workspace, currentUser, onClose }: { workspace: Workspace; currentUser: User; onClose: () => void }) {
+  const [members, setMembers] = useState<MemberEntry[]>([]);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<User[]>([]);
+  const [roles, setRoles] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const isOwner = workspace.my_role === 'owner';
+
+  const load = async () => {
+    try {
+      setMembers(await api.listMembers(workspace.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '멤버 로드 실패');
+    }
+  };
+  useEffect(() => { void load(); }, [workspace.id]);
+
+  const search = async () => {
+    setError('');
+    try {
+      setResults(await api.searchUsers(query.trim()));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '검색 실패');
+    }
+  };
+
+  const add = async (u: User) => {
+    try {
+      await api.addMember(workspace.id, u.id, roles[u.id] || 'editor');
+      setResults((prev) => prev.filter((x) => x.id !== u.id));
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '멤버 등록 실패');
+    }
+  };
+
+  const changeRole = async (userId: string, role: string) => {
+    try {
+      await api.addMember(workspace.id, userId, role);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '역할 변경 실패');
+    }
+  };
+
+  const remove = async (m: MemberEntry) => {
+    if (!window.confirm(`${m.user.display_name}님을 워크스페이스에서 제거할까요?`)) return;
+    try {
+      await api.removeMember(workspace.id, m.user.id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '멤버 제거 실패');
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h2>워크스페이스 공유</h2>
+        <p className="sub">
+          <b>{workspace.name}</b> — 유저를 아이디/이름으로 검색해 편집자 또는 뷰어로 등록할 수 있습니다.
+          편집 멤버는 실시간으로 함께 편집할 수 있습니다.
+        </p>
+        {error && <div className="error-box">{error}</div>}
+
+        <div className="search-row">
+          <input
+            className="plain-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void search(); }}
+            placeholder="유저 검색 (예: user3, 테스트 사용자)"
+          />
+          <button type="button" className="btn primary" onClick={() => void search()}>검색</button>
+        </div>
+        {results.map((u) => (
+          <div className="user-result" key={u.id}>
+            <span className="avatar">{u.display_name.slice(0, 1).toUpperCase()}</span>
+            <div className="meta">
+              <b>{u.display_name}</b>
+              <span>{u.username} · {u.email}</span>
+            </div>
+            <select
+              className="mini-select"
+              value={roles[u.id] || 'editor'}
+              onChange={(e) => setRoles((prev) => ({ ...prev, [u.id]: e.target.value }))}
+              disabled={!isOwner}
+            >
+              <option value="editor">편집자</option>
+              <option value="viewer">뷰어</option>
+            </select>
+            <button type="button" className="btn primary sm" onClick={() => void add(u)} disabled={!isOwner}>등록</button>
+          </div>
+        ))}
+
+        <h4 style={{ margin: '20px 0 10px' }}>멤버 ({members.length})</h4>
+        {members.map((m) => (
+          <div className="member-row" key={m.user.id + m.role}>
+            <span className="avatar">{m.user.display_name.slice(0, 1).toUpperCase()}</span>
+            <div className="meta">
+              <b>
+                {m.user.display_name}
+                {m.user.id === currentUser.id ? ' (나)' : ''}
+              </b>
+              <span>{m.user.username} · {m.user.email}</span>
+            </div>
+            {m.role === 'owner' ? (
+              <span className="role-badge">소유자</span>
+            ) : isOwner ? (
+              <>
+                <select
+                  className="mini-select"
+                  value={m.role}
+                  onChange={(e) => void changeRole(m.user.id, e.target.value)}
+                >
+                  <option value="editor">편집자</option>
+                  <option value="viewer">뷰어</option>
+                </select>
+                <button type="button" className="btn danger sm" onClick={() => void remove(m)}>제거</button>
+              </>
+            ) : (
+              <span className="role-badge">{m.role === 'editor' ? '편집자' : '뷰어'}</span>
+            )}
+          </div>
+        ))}
+
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>닫기</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 문서 목록 ---------------- */
+
+function DocumentsPage({
+  user,
+  workspace,
+  onBack,
+  onOpenDoc,
+  onLogout,
+  onWorkspaceChanged,
+}: {
+  user: User;
+  workspace: Workspace;
+  onBack: () => void;
+  onOpenDoc: (docId: string) => void;
+  onLogout: () => void;
+  onWorkspaceChanged: (ws: Workspace) => void;
+}) {
+  const [docs, setDocs] = useState<DocSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const canEdit = workspace.my_role === 'owner' || workspace.my_role === 'editor';
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      setDocs(await api.listDocuments(workspace.id));
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '문서 로드 실패');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { void load(); }, [workspace.id]);
+
+  const mutateWs = (fn: (ws: Workspace) => Workspace) => onWorkspaceChanged(fn(workspace));
+
+  const createBlank = async () => {
+    const res = await api.createDocument(workspace.id, { title: '새 프로토타입', data: emptyDiagram() });
+    onOpenDoc(res.document.id);
+  };
+  const createTemplate = async () => {
+    const res = await api.createDocument(workspace.id, { title: '로그인 · 주문 흐름 (예제 템플릿)', template: true });
+    onOpenDoc(res.document.id);
+  };
+  const importJson = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const diagram = parsed?.data && Array.isArray(parsed.data.nodes) ? parsed.data : parsed;
+      if (!diagram || !Array.isArray(diagram.nodes)) throw new Error('다이어그램 JSON 형식이 아닙니다');
+      const data = {
+        nodes: diagram.nodes,
+        edges: diagram.edges || [],
+        groups: diagram.groups || [],
+        animations: diagram.animations || [],
+        combos: diagram.combos || [],
+      };
+      const res = await api.createDocument(workspace.id, { title: file.name.replace(/\.json$/i, ''), data });
+      onOpenDoc(res.document.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'JSON 가져오기 실패');
+    }
+  };
+
+  return (
+    <div>
+      <TopBar
+        user={user}
+        onLogout={onLogout}
+        left={
+          <button type="button" className="btn ghost sm" onClick={onBack}>
+            ← 워크스페이스 목록
+          </button>
+        }
+      />
+      <main className="container">
+        <div className="crumbs">
+          <span>워크스페이스</span>
+          <span>›</span>
+          <b>{workspace.name}</b>
+          <span className="role-badge">{workspace.my_role === 'owner' ? '소유자' : workspace.my_role === 'editor' ? '편집자' : '뷰어'}</span>
+        </div>
+        <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
+          <div>
+            <h1>문서 목록</h1>
+            <p>{workspace.description || '문서를 선택하면 에디터가 열립니다.'}</p>
+          </div>
+          <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap' }}>
+            {workspace.my_role === 'owner' && (
+              <button type="button" className="btn ghost" onClick={() => setShareOpen(true)}>멤버 공유</button>
+            )}
+            <label className="btn ghost" style={canEdit ? undefined : { display: 'none' }}>
+              JSON 가져오기
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void importJson(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {canEdit && (
+              <>
+                <button type="button" className="btn ghost" onClick={() => void createTemplate()}>예제 템플릿으로 만들기</button>
+                <button type="button" className="btn primary" onClick={() => void createBlank()}>+ 새 문서 만들기</button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {error && <div className="error-box" style={{ marginTop: 18 }}>{error}</div>}
+        {loading ? (
+          <p className="muted" style={{ marginTop: 28 }}>문서를 불러오는 중…</p>
+        ) : docs.length === 0 ? (
+          <div className="ws-create" style={{ marginTop: 28, cursor: 'default' }}>
+            <div>
+              <div className="plus">▣</div>
+              <h3>아직 문서가 없습니다</h3>
+              <p>새 문서를 만들거나 예제 템플릿으로 시작해 보세요.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="doc-grid">
+            {docs.map((d) => (
+              <article className="doc-card" key={d.id}>
+                <div className="doc-thumb">
+                  <svg viewBox="0 0 280 110" width="230" aria-hidden="true">
+                    <rect x="14" y="38" width="62" height="30" rx="10" fill="#fff" stroke="#6366f1" />
+                    <text x="45" y="57" textAnchor="middle" fontSize="11" fill="#162033">시작</text>
+                    <rect x="108" y="16" width="76" height="30" rx="10" fill="#eef2ff" stroke="#6366f1" />
+                    <text x="146" y="35" textAnchor="middle" fontSize="11" fill="#3730a3">화면</text>
+                    <rect x="108" y="64" width="76" height="30" rx="10" fill="#fff" stroke="#6366f1" />
+                    <text x="146" y="83" textAnchor="middle" fontSize="11" fill="#162033">상태</text>
+                    <rect x="212" y="38" width="56" height="30" rx="10" fill="#6366f1" />
+                    <text x="240" y="57" textAnchor="middle" fontSize="11" fontWeight="700" fill="#fff">완료</text>
+                    <path d="M76,50 L108,32 M76,56 L108,76 M184,30 L212,48 M184,80 C200,80 200,62 212,59" stroke="#94a3b8" fill="none" />
+                  </svg>
+                </div>
+                <div className="doc-body">
+                  <h3>{d.title}</h3>
+                  <p>수정: {new Date(d.updated_at).toLocaleString('ko-KR')}</p>
+                  <div className="doc-foot">
+                    <span>{workspace.name}</span>
+                    <span style={{ display: 'flex', gap: 7 }}>
+                      <button type="button" className="btn primary sm" onClick={() => onOpenDoc(d.id)}>
+                        {canEdit ? '에디터 열기' : '열기 (읽기 전용)'}
+                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn danger sm"
+                          onClick={async () => {
+                            if (!window.confirm(`'${d.title}' 문서를 삭제할까요?`)) return;
+                            await api.deleteDocument(d.id);
+                            void load();
+                            mutateWs((ws) => ({ ...ws, document_count: Math.max(0, ws.document_count - 1) }));
+                          }}
+                        >
+                          삭제
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </main>
+      {shareOpen && <ShareModal workspace={workspace} currentUser={user} onClose={() => setShareOpen(false)} />}
+    </div>
+  );
+}
