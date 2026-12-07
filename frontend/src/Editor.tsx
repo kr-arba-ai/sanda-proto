@@ -7,6 +7,7 @@ import type {
   AnimationDef,
   DiagramData,
   DiagramEdge,
+  DiagramGroup,
   DiagramNode,
   MovingKind,
   NodeType,
@@ -884,6 +885,54 @@ export default function Editor({
           n.w = nw;
           n.h = nh;
         }
+        return next;
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  // 그룹 상자(테두리/라벨)를 끌어서 그룹 전체를 이동한다
+  const startGroupDrag = (e: React.PointerEvent, group: DiagramGroup) => {
+    if (preview) return;
+    e.stopPropagation();
+    if (e.shiftKey) {
+      setSelectedNodeIds((prev) => Array.from(new Set([...prev, ...group.nodeIds])));
+      setSelectedEdgeIds((prev) => Array.from(new Set([...prev, ...connectingEdgeIdsFor(group.nodeIds)])));
+    } else {
+      setSelectedNodeIds(group.nodeIds);
+      setSelectedEdgeIds(connectingEdgeIdsFor(group.nodeIds));
+    }
+    if (readonly) return;
+    const starts = new Map<string, Pt>();
+    group.nodeIds.forEach((id) => {
+      const n = nodeMap.get(id);
+      if (n) starts.set(id, { x: n.x, y: n.y });
+    });
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let pushed = false;
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / cameraRef.current.zoom;
+      const dy = (ev.clientY - startY) / cameraRef.current.zoom;
+      if (!pushed && Math.hypot(dx, dy) > 3) {
+        pushHistory();
+        pushed = true;
+      }
+      setData((prev) => {
+        if (!prev) return prev;
+        const next = cloneData(prev);
+        next.nodes.forEach((n) => {
+          const origin = starts.get(n.id);
+          if (origin) {
+            n.x = origin.x + dx;
+            n.y = origin.y + dy;
+          }
+        });
         return next;
       });
     };
@@ -1997,7 +2046,9 @@ export default function Editor({
                     key={g.id}
                     data-group-box="true"
                     className="group-box-render"
-                    style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+                    title="그룹 끌어서 이동"
+                    style={{ left: box.x, top: box.y, width: box.w, height: box.h, cursor: preview || readonly ? 'default' : 'grab' }}
+                    onPointerDown={(e) => startGroupDrag(e, g)}
                   >
                     <span className="group-label">{g.name}</span>
                   </div>
