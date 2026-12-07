@@ -320,14 +320,6 @@ function edgeSegmentPoints(
   return [nodeCenter(fromNode), ...ordered, nodeCenter(toNode)];
 }
 
-function connectingEdgeBetween(data: DiagramData, a: string, b: string): DiagramEdge | undefined {
-  // 이동 방향과 같은 연결선을 우선 선택한다 (단방향 왕복의 가는 길/돌아오는 길 구분)
-  return (
-    data.edges.find((e) => e.source === a && e.target === b) ||
-    data.edges.find((e) => e.source === b && e.target === a)
-  );
-}
-
 /** 연결선 라벨의 중심 위치(곡선 중간에서 위쪽으로 띄운 지점)와 크기 */
 function edgeLabelRect(edge: DiagramEdge, map: Map<string, DiagramNode>, data: DiagramData) {
   if (!edge.label) return null;
@@ -412,8 +404,8 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
     const edge = storedUsable
       ? storedEdge
       : data.edges.find((e) => e.source === aId && e.target === bId) ||
-        storedEdge ||
-        connectingEdgeBetween(data, aId, bId);
+        (storedEdge && storedEdge.arrow !== 'one' ? storedEdge : undefined) ||
+        data.edges.find((e) => e.source === bId && e.target === aId && e.arrow !== 'one');
     // 재시작 구간은 연결선이 있어도 따라가지 않고 끊어서 이동한다.
     // 저장된 edgeId가 null인 구간도 끊김으로 보아(구 클라이언트가 재시작 표시를 지워도 유지) 따라가지 않는다.
     const isRestart = Boolean(anim.path.restarts?.[i - 1]);
@@ -3575,11 +3567,6 @@ export default function Editor({
                             />
                             {!valid && <span className="badge-invalid">참조 오류</span>}
                           </div>
-                          <span className="sub">
-                            {anim.path.kind === 'edge'
-                              ? `연결선: ${nodeMap.get(anim.path.nodeIds[0])?.title || '?'} → ${nodeMap.get(anim.path.nodeIds[1])?.title || '?'}`
-                              : anim.path.nodeIds.map((id) => nodeMap.get(id)?.title || '?').join(' → ')}
-                          </span>
                         </div>
                         <button
                           type="button"
