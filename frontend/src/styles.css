@@ -106,8 +106,6 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .auth-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); margin: 4px 0 20px; }
 .auth-row label { display: flex; gap: 7px; align-items: center; }
 .auth-card .btn.primary { width: 100%; padding: 14px; }
-.test-hint { margin-top: 18px; background: var(--primary-soft); border: 1px solid #e0e7ff; border-radius: 12px; padding: 12px 14px; font-size: 13px; color: #3730a3; line-height: 1.7; }
-.test-hint code { background: #fff; border-radius: 6px; padding: 1px 7px; font-weight: 800; }
 .divider { display: flex; align-items: center; gap: 12px; color: #98a2b3; font-size: 12px; margin: 24px 0 14px; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .sns-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }

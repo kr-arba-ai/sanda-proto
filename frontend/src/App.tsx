@@ -236,11 +236,6 @@ function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
               <button type="submit" className="btn primary" disabled={busy}>
                 {busy ? '로그인 중…' : '로그인하고 워크스페이스 열기'}
               </button>
-              <div className="test-hint">
-                테스트 계정: <code>user1</code> ~ <code>user10</code> / 비밀번호 <code>1234</code>
-                <br />
-                예) <code>user1</code> 로 로그인하면 예제 워크스페이스가 열리고, <code>user2</code>는 그 워크스페이스의 편집 멤버로 공유되어 있습니다.
-              </div>
             </form>
           ) : (
             <form onSubmit={doSignup}>
