@@ -1525,7 +1525,8 @@ export default function Editor({
           iconPosRef.current = backTarget.point;
           setIconPos(backTarget.point);
         } else if (phase === 'repeatFwd') {
-          stepPhaseRef.current = 'forward';
+          // 구간을 계속 반복한다 (자동으로는 다음 단계로 넘어가지 않음)
+          stepPhaseRef.current = 'repeatBack';
           animateToStep(stepIdx + 1);
         } else {
           stepPhaseRef.current = 'repeatBack';
@@ -2078,7 +2079,7 @@ export default function Editor({
                   <button type="button" className={`speed-btn ${loopMode === 'repeat' ? 'on' : ''}`} onClick={() => setLoopMode('repeat')}>
                     처음부터 반복
                   </button>
-                  <button type="button" className={`speed-btn ${loopMode === 'stepRepeat' ? 'on' : ''}`} onClick={() => setLoopMode('stepRepeat')}>
+                  <button type="button" className={`speed-btn ${loopMode === 'stepRepeat' ? 'on' : ''}`} onClick={() => { setLoopMode('stepRepeat'); stepPhaseRef.current = 'forward'; }}>
                     단계 반복
                   </button>
                 </div>
