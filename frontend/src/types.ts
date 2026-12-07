@@ -91,6 +91,8 @@ export interface AnimationDef {
     edgeIds?: (string | null)[];
     // 구간별 재시작 여부: true인 구간은 시작 노드로 순간이동한 뒤 연결선을 따라 이동한다
     restarts?: boolean[];
+    // 구간별 표시 텍스트 (재생 중 연결선 가운데에 표시)
+    stepLabels?: (string | null)[];
   };
   speed: number;
 }

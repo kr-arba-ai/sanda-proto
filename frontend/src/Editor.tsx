@@ -76,6 +76,9 @@ function cleanDiagram(raw: any): DiagramData {
         restarts: Array.isArray(a.path?.restarts)
           ? a.path.restarts.map((x: any) => Boolean(x))
           : undefined,
+        stepLabels: Array.isArray(a.path?.stepLabels)
+          ? a.path.stepLabels.map((x: any) => (x ? String(x) : null))
+          : undefined,
       },
       speed: Number(a.speed || 1),
     })),
@@ -1635,7 +1638,7 @@ export default function Editor({
   };
 
   // 개별 애니메이션의 단계(노드 순서)를 교체하고 구간별 연결선을 다시 계산한다
-  const setAnimPathNodes = (animId: string, nodeIds: string[], restarts?: boolean[]) => {
+  const setAnimPathNodes = (animId: string, nodeIds: string[], restarts?: boolean[], stepLabels?: (string | null)[]) => {
     updateData(
       (d) => {
         const a = d.animations.find((x) => x.id === animId);
@@ -1654,6 +1657,8 @@ export default function Editor({
         const segCount = Math.max(0, nodeIds.length - 1);
         const srcRestarts = restarts ?? a.path.restarts ?? [];
         a.path.restarts = Array.from({ length: segCount }, (_, i) => Boolean(srcRestarts[i]));
+        const srcLabels = stepLabels ?? a.path.stepLabels ?? [];
+        a.path.stepLabels = Array.from({ length: segCount }, (_, i) => srcLabels[i] || null);
         if (a.path.kind === 'edge') a.path.kind = 'custom';
       },
       { key: `anim:${animId}` },
@@ -2454,6 +2459,31 @@ export default function Editor({
     const second = previewSteps[1];
     return first && second ? directionBetween(first.point, second.point) : travelDir;
   })();
+  // 재생 중인 구간에 입력된 텍스트를 연결선 가운데에 표시한다
+  const activeSegLabel = ((): { text: string; point: Pt } | null => {
+    let animId: string | undefined;
+    let segIdx = -1;
+    if (preview) {
+      const cur = previewSteps[stepIdx];
+      if (!cur || stepIdx === 0 || previewSteps[stepIdx - 1]?.animId !== cur.animId) return null;
+      animId = cur.animId;
+      segIdx = cur.animStepIdx - 1;
+    } else if (editActiveSeg) {
+      animId = editActiveSeg.animId;
+      segIdx = editActiveSeg.segIdx;
+    } else {
+      return null;
+    }
+    if (!animId || segIdx < 0) return null;
+    const anim = data?.animations.find((a) => a.id === animId);
+    const text = anim?.path.stepLabels?.[segIdx];
+    if (!text) return null;
+    const route = routeInfos.get(animId);
+    if (!route || segIdx >= route.stepIndices.length - 1) return null;
+    const pts = route.points.slice(route.stepIndices[segIdx], route.stepIndices[segIdx + 1] + 1);
+    if (pts.length < 2) return null;
+    return { text, point: pointAlongPolyline(pts, 0.5) };
+  })();
   const canEdit = !readonly;
 
   const updateNode = (id: string, partial: Partial<DiagramNode>) => {
@@ -3029,6 +3059,11 @@ export default function Editor({
                   );
                 })}
               </svg>
+              {activeSegLabel && (
+                <div className="route-seg-label" data-export-exclude="true" style={{ left: activeSegLabel.point.x, top: activeSegLabel.point.y }}>
+                  {activeSegLabel.text}
+                </div>
+              )}
               {!preview &&
                 data.animations.map((anim) => {
                   const pos = routeLabelPlacements.get(anim.id);
@@ -3721,33 +3756,54 @@ export default function Editor({
                           <div className="anim-steps-title">단계 (노드 순서)</div>
                           <div className="anim-steps-list">
                             {anim.path.nodeIds.map((nid, idx) => (
-                              <span key={`${anim.id}-${idx}`} className="anim-step-chip">
-                                <button
-                                  type="button"
-                                  className="anim-step-jump"
-                                  disabled={!valid}
-                                  title="이 단계까지 애니메이션 보기"
-                                  onClick={() => previewToStep(anim.id, idx)}
-                                >
-                                  {idx + 1}. {nodeMap.get(nid)?.title || nid}
-                                </button>
-                                {anim.path.nodeIds.length > 2 && (
+                              <div key={`${anim.id}-${idx}`} className="anim-step-card">
+                                <div className="anim-step-card-head">
                                   <button
                                     type="button"
-                                    className="anim-step-remove"
-                                    aria-label="단계 제거"
-                                    title="단계 제거"
-                                    disabled={readonly}
-                                    onClick={() => setAnimPathNodes(anim.id, anim.path.nodeIds.filter((_, i) => i !== idx), (anim.path.restarts || []).filter((_, i) => i !== idx))}
+                                    className="anim-step-jump"
+                                    disabled={!valid}
+                                    title="이 단계까지 애니메이션 보기"
+                                    onClick={() => previewToStep(anim.id, idx)}
                                   >
-                                    ×
+                                    {idx + 1}. {nodeMap.get(nid)?.title || nid}
                                   </button>
+                                  {anim.path.nodeIds.length > 2 && (
+                                    <button
+                                      type="button"
+                                      className="anim-step-remove"
+                                      aria-label="단계 제거"
+                                      title="단계 제거"
+                                      disabled={readonly}
+                                      onClick={() => setAnimPathNodes(anim.id, anim.path.nodeIds.filter((_, i) => i !== idx), (anim.path.restarts || []).filter((_, i) => i !== idx), (anim.path.stepLabels || []).filter((_, i) => i !== idx))}
+                                    >
+                                      ×
+                                    </button>
+                                  )}
+                                </div>
+                                {idx < anim.path.nodeIds.length - 1 ? (
+                                  <input
+                                    className="anim-step-label-input"
+                                    aria-label={`${idx + 1}번째 구간 표시 텍스트`}
+                                    placeholder="연결선 표시 텍스트"
+                                    value={anim.path.stepLabels?.[idx] || ''}
+                                    disabled={readonly}
+                                    onChange={(e) =>
+                                      updateAnim(anim.id, (a) => {
+                                        const arr = [...(a.path.stepLabels || [])];
+                                        while (arr.length <= idx) arr.push(null);
+                                        arr[idx] = e.target.value || null;
+                                        a.path.stepLabels = arr;
+                                      })
+                                    }
+                                  />
+                                ) : (
+                                  <div className="anim-step-label-empty">마지막 단계</div>
                                 )}
-                              </span>
+                              </div>
                             ))}
                           </div>
                           <p className="desc" style={{ margin: 0 }}>
-                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어지며, 이미 지난 단계로 되돌아가지 않습니다. 연결선 하나를 선택하면 도착 노드만 이어집니다. 단계 칩을 클릭하면 그 단계 구간을 재생해 볼 수 있습니다.
+                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어지며, 이미 지난 단계로 되돌아가지 않습니다. 연결선 하나를 선택하면 도착 노드만 이어집니다. 단계 카드를 클릭하면 그 구간을 재생해 볼 수 있고, 카드에 입력한 텍스트는 재생 중 연결선 가운데에 표시됩니다.
                           </p>
                         </div>
                       </div>
