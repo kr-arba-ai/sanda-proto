@@ -451,7 +451,6 @@ export default function Editor({
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [groupNameDraft, setGroupNameDraft] = useState('');
   const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(null);
-  const [addStepAnimId, setAddStepAnimId] = useState<string | null>(null);
   const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
   // 실행취소/다시실행 히스토리
@@ -1063,14 +1062,6 @@ export default function Editor({
       return;
     }
     e.stopPropagation();
-    // 단계 추가 모드: 클릭한 노드를 해당 애니메이션의 다음 단계로 추가한다
-    if (addStepAnimId && !readonly) {
-      const a = data?.animations.find((x) => x.id === addStepAnimId);
-      if (a) setAnimPathNodes(a.id, [...a.path.nodeIds, node.id]);
-      setConnectMode(false);
-      setPendingSource(null);
-      return;
-    }
     if (connectMode && !readonly) {
       if (!pendingSource) {
         setPendingSource(node.id);
@@ -1190,11 +1181,6 @@ export default function Editor({
       target.closest('.step-controls') ||
       target.closest('.step-list-card')
     ) {
-      return;
-    }
-    // 단계 추가 모드에서 빈 곳을 클릭하면 모드를 종료한다
-    if (addStepAnimId) {
-      setAddStepAnimId(null);
       return;
     }
     const start = worldCoordsFromClient(e.clientX, e.clientY);
@@ -1371,10 +1357,6 @@ export default function Editor({
         if (!readonly && nodeClipboardRef.current && pasteClipboard()) e.preventDefault();
         return;
       }
-      if (e.key === 'Escape' && addStepAnimId) {
-        setAddStepAnimId(null);
-        return;
-      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedNodeIds.length > 0 || selectedEdgeIds.length > 0) {
           e.preventDefault();
@@ -1385,7 +1367,7 @@ export default function Editor({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNodeIds, selectedEdgeIds, data, readonly, addStepAnimId]);
+  }, [selectedNodeIds, selectedEdgeIds, data, readonly]);
 
   const duplicateSelection = () => {
     if (readonly || selectedNodes.length === 0) return;
@@ -1591,6 +1573,25 @@ export default function Editor({
       },
       { key: `anim:${animId}` },
     );
+  };
+
+  // 선택된 노드(선택 순서대로) 또는 선택된 연결선을 애니메이션 단계 끝에 추가한다
+  const addSelectedAsSteps = (anim: AnimationDef) => {
+    if (readonly || !data) return;
+    let toAdd: string[] = [];
+    if (selectedNodes.length > 0) {
+      toAdd = selectedNodes.map((n) => n.id);
+    } else if (selectedEdgeIds.length === 1) {
+      const e = data.edges.find((x) => x.id === selectedEdgeIds[0]);
+      if (e) {
+        const last = anim.path.nodeIds[anim.path.nodeIds.length - 1];
+        if (last === e.source) toAdd = [e.target];
+        else if (last === e.target) toAdd = [e.source];
+        else toAdd = [e.source, e.target];
+      }
+    }
+    if (toAdd.length === 0) return;
+    setAnimPathNodes(anim.id, [...anim.path.nodeIds, ...toAdd]);
   };
 
   const buildSteps = (animIds: string[]): PreviewStep[] => {
@@ -2380,15 +2381,10 @@ export default function Editor({
           tabIndex={0}
           style={{
             backgroundImage: 'linear-gradient(180deg,#ffffff,#f7f8ff)',
-            cursor: panMode || spaceDown ? 'grab' : addStepAnimId ? 'crosshair' : 'default',
+            cursor: panMode || spaceDown ? 'grab' : 'default',
           }}
           onPointerDown={handleCanvasPointerDown}
         >
-          {addStepAnimId && !preview && (
-            <div className="preview-banner add-step-banner">
-              <span>단계 추가 중 — 캔버스에서 노드(또는 연결선)를 클릭하세요 · Esc 취소</span>
-            </div>
-          )}
           {preview && (
             <>
               <div className="preview-banner">
@@ -2605,16 +2601,6 @@ export default function Editor({
                         onClick={(ev) => {
                           if (preview || readonly) return;
                           ev.stopPropagation();
-                          // 단계 추가 모드: 연결선을 누르면 마지막 단계에서 이어지는 상대 노드를 추가한다
-                          if (addStepAnimId) {
-                            const a = data?.animations.find((x) => x.id === addStepAnimId);
-                            if (a) {
-                              const last = a.path.nodeIds[a.path.nodeIds.length - 1];
-                              const nextId = last === edge.source ? edge.target : last === edge.target ? edge.source : edge.target;
-                              setAnimPathNodes(a.id, [...a.path.nodeIds, nextId]);
-                            }
-                            return;
-                          }
                           if (ev.shiftKey) {
                             setSelectedEdgeIds((prev) =>
                               prev.includes(edge.id) ? prev.filter((id) => id !== edge.id) : [...prev, edge.id],
@@ -3309,7 +3295,6 @@ export default function Editor({
                         <button type="button" className="btn danger sm" disabled={readonly} onClick={() => {
                           updateData((d) => {
                             d.animations = d.animations.filter((a) => a.id !== anim.id);
-                            setAddStepAnimId((prev) => (prev === anim.id ? null : prev));
                           });
                         }}>삭제</button>
                       </div>
@@ -3453,18 +3438,16 @@ export default function Editor({
                           <div className="anim-steps-add">
                             <button
                               type="button"
-                              className={`btn sm ${addStepAnimId === anim.id ? 'primary' : 'ghost'}`}
-                              disabled={readonly || data.nodes.length === 0}
-                              onClick={() => setAddStepAnimId((prev) => (prev === anim.id ? null : anim.id))}
+                              className="btn ghost sm"
+                              disabled={readonly || (selectedNodes.length === 0 && selectedEdgeIds.length !== 1)}
+                              onClick={() => addSelectedAsSteps(anim)}
                             >
-                              {addStepAnimId === anim.id ? '단계 추가 중… (취소)' : '+ 단계 추가'}
+                              + 단계 추가
                             </button>
                           </div>
-                          {addStepAnimId === anim.id && (
-                            <p className="desc" style={{ margin: 0 }}>
-                              캔버스에서 노드나 연결선을 클릭하면 그 노드가 다음 단계로 추가됩니다. Esc를 누르거나 빈 곳을 클릭하면 종료합니다.
-                            </p>
-                          )}
+                          <p className="desc" style={{ margin: 0 }}>
+                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 연결선 하나를 선택하면 이어지는 노드가 추가됩니다.
+                          </p>
                         </div>
                       </div>
                     </div>
