@@ -599,7 +599,7 @@ export default function Editor({
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + n.w);
-      maxY = Math.max(maxY, n.y + n.h);
+      maxY = Math.max(maxY, n.y + n.h + (n.url && n.type !== 'link' ? 48 : 0));
     });
     src.groups.forEach((g) => {
       g.nodeIds.forEach((id) => {
@@ -608,7 +608,7 @@ export default function Editor({
         minX = Math.min(minX, n.x - 22);
         minY = Math.min(minY, n.y - 22);
         maxX = Math.max(maxX, n.x + n.w + 22);
-        maxY = Math.max(maxY, n.y + n.h + 22);
+        maxY = Math.max(maxY, n.y + n.h + (n.url && n.type !== 'link' ? 48 : 0) + 22);
       });
     });
     if (!Number.isFinite(minX)) return null;
@@ -1498,8 +1498,28 @@ export default function Editor({
 
   const groupSelected = () => {
     if (readonly || selectedNodes.length < 2) return;
-    if (selectedNodes.some((n) => n.groupId)) {
-      window.alert('이미 그룹에 속한 노드가 포함되어 있습니다. 먼저 그룹을 해제한 뒤 다시 묶어주세요.');
+    const groupIds = [...new Set(selectedNodes.map((n) => n.groupId).filter(Boolean))] as string[];
+    if (groupIds.length > 1) {
+      window.alert('여러 그룹의 노드가 포함되어 있습니다. 한 그룹과 그룹에 속하지 않은 노드만 함께 선택해주세요.');
+      return;
+    }
+    if (groupIds.length === 1) {
+      // 한 그룹이 포함된 선택이면 그룹에 속하지 않은 노드만 그 그룹에 포함한다
+      const gid = groupIds[0];
+      const ungrouped = selectedNodes.filter((n) => !n.groupId);
+      if (ungrouped.length === 0) {
+        window.alert('이미 이 그룹의 노드만 선택되어 있습니다.');
+        return;
+      }
+      updateData((d) => {
+        const gr = d.groups.find((g) => g.id === gid);
+        if (!gr) return;
+        ungrouped.forEach((n) => {
+          const node = d.nodes.find((x) => x.id === n.id);
+          if (node) node.groupId = gid;
+          if (!gr.nodeIds.includes(n.id)) gr.nodeIds.push(n.id);
+        });
+      });
       return;
     }
     const gid = uid();
@@ -2108,7 +2128,7 @@ export default function Editor({
     const minX = Math.min(...selectedNodes.map((n) => n.x)) - 24;
     const minY = Math.min(...selectedNodes.map((n) => n.y)) - 24;
     const maxX = Math.max(...selectedNodes.map((n) => n.x + n.w)) + 24;
-    const maxY = Math.max(...selectedNodes.map((n) => n.y + n.h)) + 24;
+    const maxY = Math.max(...selectedNodes.map((n) => n.y + n.h + (n.url && n.type !== 'link' ? 48 : 0))) + 24;
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   };
 
@@ -2328,9 +2348,9 @@ export default function Editor({
             <span className="node-type-chip">▣</span> {node.title}
           </div>
           {node.assetId ? (
-            <img className="node-img" src={`/api/assets/${node.assetId}`} alt={node.title} draggable={false} />
+            <img className="node-img" src={`/api/assets/${node.assetId}`} alt={node.title} draggable={false} style={node.url ? { height: 'calc(100% - 60px)' } : undefined} />
           ) : (
-            <div className="node-placeholder">이미지를 업로드하거나 붙여넣으세요</div>
+            <div className="node-placeholder" style={node.url ? { height: 'calc(100% - 66px)', minHeight: 0 } : undefined}>이미지를 업로드하거나 붙여넣으세요</div>
           )}
           {urlChip}
         </>
@@ -2344,9 +2364,9 @@ export default function Editor({
             <span className="node-type-chip teal">&lt;/&gt;</span> {node.title}
           </div>
           {clean ? (
-            <div className="node-svg-wrap" dangerouslySetInnerHTML={{ __html: clean }} />
+            <div className="node-svg-wrap" style={node.url ? { height: 'calc(100% - 60px)' } : undefined} dangerouslySetInnerHTML={{ __html: clean }} />
           ) : (
-            <div className="node-placeholder">SVG를 붙여넣거나 코드를 입력하세요</div>
+            <div className="node-placeholder" style={node.url ? { height: 'calc(100% - 66px)', minHeight: 0 } : undefined}>SVG를 붙여넣거나 코드를 입력하세요</div>
           )}
           {urlChip}
         </>
@@ -2358,8 +2378,8 @@ export default function Editor({
           <div className="node-title">
             <span className="node-type-chip">{node.icon || '★'}</span> {node.title}
           </div>
-          <div className="node-icon-big">{node.icon || '★'}</div>
-          {node.text && <div className="node-text" style={{ textAlign: 'center' }}>{node.text}</div>}
+          <div className="node-icon-big" style={node.url ? { fontSize: 18, marginTop: 0 } : undefined}>{node.icon || '★'}</div>
+          {node.text && <div className="node-text" style={node.url ? { textAlign: 'center', fontSize: 11, lineHeight: 1.3, marginTop: 2 } : { textAlign: 'center' }}>{node.text}</div>}
           {urlChip}
         </>
       );
@@ -3098,7 +3118,7 @@ export default function Editor({
                   key={node.id}
                   data-node-id={node.id}
                   className={`node-card ${selectedNodeIds.includes(node.id) ? 'selected' : ''} ${pendingSource === node.id ? 'connect-pending' : ''} ${animActiveNodeId === node.id || animFromNodeId === node.id ? 'anim-active' : ''} ${readonly ? 'readonly' : ''}`}
-                  style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: 10 + node.z }}
+                  style={{ left: node.x, top: node.y, width: node.w, height: node.h + (node.url && node.type !== 'link' ? 48 : 0), zIndex: 10 + node.z, paddingBottom: node.url && node.type !== 'link' ? 54 : undefined }}
                   onPointerDown={(e) => handleNodePointerDown(e, node)}
                   onDoubleClick={(e) => {
                     if (node.type === 'text' && !preview && !readonly) {
@@ -3551,7 +3571,10 @@ export default function Editor({
                       <button type="button" className="btn ghost sm" disabled={readonly} onClick={duplicateSelection}>복제</button>
                     </div>
                     <button type="button" className="btn primary sm" style={{ width: '100%', marginTop: 12 }} disabled={readonly} onClick={groupSelected}>
-                      그룹으로 묶기
+                      {(() => {
+                        const gids = [...new Set(selectedNodes.map((n) => n.groupId).filter(Boolean))];
+                        return gids.length === 1 && selectedNodes.some((n) => !n.groupId) ? '그룹에 포함하기' : '그룹으로 묶기';
+                      })()}
                     </button>
                     <button type="button" className="btn teal sm" style={{ width: '100%', marginTop: 9 }} disabled={readonly} onClick={createAnimationFromSelection}>
                       선택 순서로 애니메이션 만들기
