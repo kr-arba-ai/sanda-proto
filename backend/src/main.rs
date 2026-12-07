@@ -228,6 +228,41 @@ fn example_diagram() -> Value {
     })
 }
 
+fn direction_example_diagram() -> Value {
+    json!({
+        "nodes": [
+            { "id": "dir-l-a", "type": "text", "title": "순방향 →", "text": "단방향 연결선을 따라 A → B", "url": "", "x": 80, "y": 36, "w": 240, "h": 64, "z": 1, "groupId": null, "icon": "→" },
+            { "id": "dir-a", "type": "text", "title": "출발 A", "text": "", "url": "", "x": 80, "y": 120, "w": 200, "h": 96, "z": 2, "groupId": null, "icon": "A" },
+            { "id": "dir-b", "type": "text", "title": "도착 B", "text": "", "url": "", "x": 380, "y": 120, "w": 200, "h": 96, "z": 3, "groupId": null, "icon": "B" },
+            { "id": "dir-l-b", "type": "text", "title": "역방향 ←", "text": "단방향 연결선을 거꾸로 이동 D → C", "url": "", "x": 680, "y": 36, "w": 260, "h": 64, "z": 4, "groupId": null, "icon": "←" },
+            { "id": "dir-c", "type": "text", "title": "출발 C", "text": "", "url": "", "x": 680, "y": 120, "w": 200, "h": 96, "z": 5, "groupId": null, "icon": "C" },
+            { "id": "dir-d", "type": "text", "title": "도착 D", "text": "", "url": "", "x": 980, "y": 120, "w": 200, "h": 96, "z": 6, "groupId": null, "icon": "D" },
+            { "id": "dir-l-c", "type": "text", "title": "양방향 순방향 →", "text": "양방향 연결선을 E → F", "url": "", "x": 80, "y": 336, "w": 260, "h": 64, "z": 7, "groupId": null, "icon": "→" },
+            { "id": "dir-e", "type": "text", "title": "출발 E", "text": "", "url": "", "x": 80, "y": 420, "w": 200, "h": 96, "z": 8, "groupId": null, "icon": "E" },
+            { "id": "dir-f", "type": "text", "title": "도착 F", "text": "", "url": "", "x": 380, "y": 420, "w": 200, "h": 96, "z": 9, "groupId": null, "icon": "F" },
+            { "id": "dir-l-d", "type": "text", "title": "양방향 역방향 ←", "text": "양방향 연결선을 거꾸로 H → G", "url": "", "x": 680, "y": 336, "w": 280, "h": 64, "z": 10, "groupId": null, "icon": "←" },
+            { "id": "dir-g", "type": "text", "title": "출발 G", "text": "", "url": "", "x": 680, "y": 420, "w": 200, "h": 96, "z": 11, "groupId": null, "icon": "G" },
+            { "id": "dir-h", "type": "text", "title": "도착 H", "text": "", "url": "", "x": 980, "y": 420, "w": 200, "h": 96, "z": 12, "groupId": null, "icon": "H" }
+        ],
+        "edges": [
+            { "id": "dir-e-ab", "source": "dir-a", "target": "dir-b", "arrow": "one", "label": "단방향" },
+            { "id": "dir-e-cd", "source": "dir-c", "target": "dir-d", "arrow": "one", "label": "단방향" },
+            { "id": "dir-e-ef", "source": "dir-e", "target": "dir-f", "arrow": "two", "label": "양방향" },
+            { "id": "dir-e-gh", "source": "dir-g", "target": "dir-h", "arrow": "two", "label": "양방향" }
+        ],
+        "groups": [],
+        "animations": [
+            { "id": "dir-a-fwd", "name": "순방향 이동 (→)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["dir-a", "dir-b"] }, "speed": 1 },
+            { "id": "dir-a-rev", "name": "역방향 이동 (←)", "moving": { "kind": "icon", "label": "◀", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["dir-d", "dir-c"] }, "speed": 1 },
+            { "id": "dir-bi-fwd", "name": "양방향 순방향 (→)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["dir-e", "dir-f"] }, "speed": 1 },
+            { "id": "dir-bi-rev", "name": "양방향 역방향 (←)", "moving": { "kind": "icon", "label": "◀", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["dir-h", "dir-g"] }, "speed": 1 }
+        ],
+        "combos": [
+            { "id": "dir-c-all", "name": "방향 예제 전체 (순차)", "animationIds": ["dir-a-fwd", "dir-a-rev", "dir-bi-fwd", "dir-bi-rev"], "mode": "sequential" }
+        ]
+    })
+}
+
 fn seed_test_users(conn: &Connection) {
     // user1 ~ user10 / 비밀번호 1234
     for i in 1..=10 {
@@ -275,6 +310,33 @@ fn seed_test_users(conn: &Connection) {
                 let _ = conn.execute(
                     "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?1, ?2, 'editor', ?3)",
                     params![ws_id, u2, t],
+                );
+            }
+        }
+        // 방향 애니메이션 예제 문서 (없을 때만 시드)
+        let first_ws: Option<String> = conn
+            .query_row(
+                "SELECT id FROM workspaces WHERE owner_id = ?1 ORDER BY created_at LIMIT 1",
+                params![uid],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(ws_id) = first_ws {
+            let title = "방향 애니메이션 예제 (순방향/역방향/양방향)";
+            let doc_exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM documents WHERE workspace_id = ?1 AND title = ?2)",
+                    params![ws_id, title],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !doc_exists {
+                let t2 = now();
+                let _ = conn.execute(
+                    "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                    params![new_id(), ws_id, title, direction_example_diagram().to_string(), uid, t2],
                 );
             }
         }

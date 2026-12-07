@@ -1155,7 +1155,17 @@ export default function Editor({
     const toStep = steps[idx];
     stepIdxRef.current = idx;
     setStepIdx(idx);
-    setTravelDir(idx > fromIdx ? 'forward' : idx < fromIdx ? 'backward' : null);
+    const dxMove = toStep.point.x - (fromStep?.point.x ?? toStep.point.x);
+    const dyMove = toStep.point.y - (fromStep?.point.y ?? toStep.point.y);
+    setTravelDir(
+      Math.abs(dxMove) >= Math.abs(dyMove)
+        ? dxMove < 0
+          ? 'backward'
+          : 'forward'
+        : idx >= fromIdx
+          ? 'forward'
+          : 'backward',
+    );
     if (!iconPosRef.current) {
       iconPosRef.current = toStep.point;
       setIconPos(toStep.point);
