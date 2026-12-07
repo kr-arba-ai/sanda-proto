@@ -2391,7 +2391,7 @@ export default function Editor({
             display: 'flex',
             flexDirection: 'column',
             height: '100%',
-            justifyContent: 'center',
+            justifyContent: 'flex-start',
           }}
         >
           <div className="node-title">
