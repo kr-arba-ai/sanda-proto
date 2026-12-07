@@ -301,8 +301,11 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .anim-steps-title { font-size: 11.5px; font-weight: 800; color: var(--muted); }
 .anim-steps-list { display: flex; flex-wrap: wrap; gap: 5px; }
 .anim-step-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px 3px 9px; }
-.anim-step-chip button { border: 0; background: transparent; color: #be123c; font-weight: 800; cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
-.anim-step-chip button:disabled { opacity: .35; cursor: default; }
+.anim-step-remove { border: 0; background: transparent; color: #be123c; font-weight: 800; cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
+.anim-step-remove:disabled { opacity: .35; cursor: default; }
+.anim-step-jump { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+.anim-step-jump:hover:not(:disabled) { color: var(--primary); text-decoration: underline; }
+.anim-step-jump:disabled { cursor: default; opacity: .55; }
 .anim-steps-add { display: flex; gap: 7px; align-items: center; }
 .anim-steps-add select { flex: 1; min-width: 0; }
 .anim-fields { display: grid; gap: 8px; margin-top: 11px; }

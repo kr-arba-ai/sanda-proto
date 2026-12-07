@@ -1780,6 +1780,15 @@ export default function Editor({
     setPreview(true);
   };
 
+  // 편집 화면의 단계 칩 클릭 시 해당 애니메이션을 그 단계까지 재생해 보여준다
+  const previewToStep = (animId: string, idx: number) => {
+    if (!data) return;
+    const a = data.animations.find((x) => x.id === animId);
+    if (!a || !buildRoute(a, data).valid) return;
+    startPreview([animId]);
+    if (idx > 0) manualStep(idx);
+  };
+
   const exitPreview = () => {
     cancelAnim();
     setAutoPlay(false);
@@ -3436,10 +3445,19 @@ export default function Editor({
                           <div className="anim-steps-list">
                             {anim.path.nodeIds.map((nid, idx) => (
                               <span key={`${anim.id}-${idx}`} className="anim-step-chip">
-                                {idx + 1}. {nodeMap.get(nid)?.title || nid}
+                                <button
+                                  type="button"
+                                  className="anim-step-jump"
+                                  disabled={!valid}
+                                  title="이 단계까지 애니메이션 보기"
+                                  onClick={() => previewToStep(anim.id, idx)}
+                                >
+                                  {idx + 1}. {nodeMap.get(nid)?.title || nid}
+                                </button>
                                 {anim.path.nodeIds.length > 2 && (
                                   <button
                                     type="button"
+                                    className="anim-step-remove"
                                     aria-label="단계 제거"
                                     title="단계 제거"
                                     disabled={readonly}
@@ -3462,7 +3480,7 @@ export default function Editor({
                             </button>
                           </div>
                           <p className="desc" style={{ margin: 0 }}>
-                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어집니다. 연결선 하나를 선택하면 이어지는 노드가 추가됩니다.
+                            캔버스에서 노드를 선택한 뒤 누르면 선택한 순서대로 단계 끝에 추가됩니다. 마지막 단계와 겹치는 노드는 중복되지 않고 이어집니다. 연결선 하나를 선택하면 이어지는 노드가 추가됩니다. 단계 칩을 클릭하면 그 단계까지 애니메이션을 재생해 볼 수 있습니다.
                           </p>
                         </div>
                       </div>
