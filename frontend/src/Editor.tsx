@@ -3,7 +3,6 @@ import { toJpeg, toPng, toSvg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { api, getToken } from './api';
 import type {
-  AnimationCombo,
   AnimationDef,
   DiagramData,
   DiagramEdge,
@@ -431,7 +430,6 @@ export default function Editor({
   const [speed, setSpeed] = useState(1);
   const [previewAnimIds, setPreviewAnimIds] = useState<string[]>([]);
   const [disabledAnimIds, setDisabledAnimIds] = useState<string[]>([]);
-  const [previewSourceComboId, setPreviewSourceComboId] = useState<string | null>(null);
   const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
@@ -440,8 +438,7 @@ export default function Editor({
   const [autoPlay, setAutoPlay] = useState(false);
   const [loopMode, setLoopMode] = useState<'stepRepeat' | 'repeat'>('repeat');
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
-  const [comboChecked, setComboChecked] = useState<string[]>([]);
-  const [comboMode, setComboMode] = useState<'sequential' | 'concurrent'>('sequential');
+  const [addStepSel, setAddStepSel] = useState<Record<string, string>>({});
   const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
   // 실행취소/다시실행 히스토리
@@ -1411,6 +1408,26 @@ export default function Editor({
     );
   };
 
+  // 개별 애니메이션의 단계(노드 순서)를 교체하고 구간별 연결선을 다시 계산한다
+  const setAnimPathNodes = (animId: string, nodeIds: string[]) => {
+    updateData(
+      (d) => {
+        const a = d.animations.find((x) => x.id === animId);
+        if (!a) return;
+        a.path.nodeIds = nodeIds;
+        a.path.edgeIds = nodeIds.slice(1).map((toId, idx) => {
+          const fromId = nodeIds[idx];
+          const found =
+            d.edges.find((e) => e.source === fromId && e.target === toId) ||
+            d.edges.find((e) => e.source === toId && e.target === fromId);
+          return found ? found.id : null;
+        });
+        if (a.path.kind === 'edge') a.path.kind = 'custom';
+      },
+      { key: `anim:${animId}` },
+    );
+  };
+
   const buildSteps = (animIds: string[]): PreviewStep[] => {
     if (!data) return [];
     const steps: PreviewStep[] = [];
@@ -1552,7 +1569,7 @@ export default function Editor({
     animateToStep(idx);
   };
 
-  const startPreview = (animIds: string[], sourceComboId?: string | null) => {
+  const startPreview = (animIds: string[]) => {
     if (!data) return;
     const validIds = animIds.filter((id) => {
       const a = data.animations.find((x) => x.id === id);
@@ -1567,7 +1584,6 @@ export default function Editor({
     stepsRef.current = steps;
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
-    setPreviewSourceComboId(sourceComboId ?? null);
     setDisabledAnimIds([]);
     setTravelDir(null);
     setIsMoving(false);
@@ -1586,10 +1602,9 @@ export default function Editor({
     cancelAnim();
     setAutoPlay(false);
     setPreview(false);
-    setPreviewSourceComboId(null);
   };
 
-  // 프리뷰 재생 순서에서 애니메이션 그룹을 이동한다 (조합에서 시작했으면 조합 순서도 함께 저장)
+  // 프리뷰 재생 순서에서 애니메이션 그룹을 이동한다
   const moveAnimTo = (animId: string, toIndex: number) => {
     const from = previewAnimIds.indexOf(animId);
     if (from < 0) return;
@@ -1611,13 +1626,6 @@ export default function Editor({
     if (newSteps[targetIdx]) {
       iconPosRef.current = newSteps[targetIdx].point;
       setIconPos(newSteps[targetIdx].point);
-    }
-    if (previewSourceComboId) {
-      const cid = previewSourceComboId;
-      updateData((d) => {
-        const c = d.combos.find((x) => x.id === cid);
-        if (c) c.animationIds = next;
-      });
     }
   };
 
@@ -1694,20 +1702,6 @@ export default function Editor({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview, autoPlay, stepIdx, previewSteps, loopMode, speed]);
-
-  const createCombo = () => {
-    if (readonly || comboChecked.length === 0) return;
-    const combo: AnimationCombo = {
-      id: uid(),
-      name: `조합 ${(data?.combos.length || 0) + 1}`,
-      animationIds: [...comboChecked],
-      mode: comboMode,
-    };
-    updateData((d) => {
-      d.combos.push(combo);
-    });
-    setComboChecked([]);
-  };
 
   /* ---------- 내보내기 ---------- */
 
@@ -2975,7 +2969,7 @@ export default function Editor({
               <div className="insp-body">
                 <h4>애니메이션</h4>
                 <p className="desc">
-                  애니메이션은 문서에 저장됩니다. 수동 재생(개별/조합/단계별)만 제공하며, 속도는 프리뷰에서 조절합니다.
+                  애니메이션은 문서에 저장됩니다. 수동 재생(개별/단계별)만 제공하며, 속도는 프리뷰에서 조절합니다.
                 </p>
                 <button type="button" className="btn teal sm" style={{ width: '100%' }} disabled={readonly} onClick={createAnimationFromSelection}>
                   선택 노드 순서로 애니메이션 만들기
@@ -2986,7 +2980,6 @@ export default function Editor({
                 {data.animations.length === 0 && <p className="desc">아직 애니메이션이 없습니다.</p>}
                 {data.animations.map((anim) => {
                   const valid = animValid(anim);
-                  const inCombo = comboChecked.includes(anim.id);
                   return (
                     <div className="anim-item" key={anim.id}>
                       <div className="head">
@@ -3011,9 +3004,7 @@ export default function Editor({
                         <button type="button" className="btn danger sm" disabled={readonly} onClick={() => {
                           updateData((d) => {
                             d.animations = d.animations.filter((a) => a.id !== anim.id);
-                            d.combos.forEach((c) => { c.animationIds = c.animationIds.filter((id) => id !== anim.id); });
                           });
-                          setComboChecked((prev) => prev.filter((id) => id !== anim.id));
                         }}>삭제</button>
                       </div>
                       <div className="anim-fields">
@@ -3133,70 +3124,57 @@ export default function Editor({
                             placeholder="<svg ...>...</svg>"
                           />
                         )}
-                        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: 'var(--muted)' }}>
-                          <input
-                            type="checkbox"
-                            checked={inCombo}
-                            onChange={(e) =>
-                              setComboChecked((prev) => (e.target.checked ? [...prev, anim.id] : prev.filter((id) => id !== anim.id)))
-                            }
-                          />
-                          조합에 포함
-                        </label>
+                        <div className="anim-steps-editor">
+                          <div className="anim-steps-title">단계 (노드 순서)</div>
+                          <div className="anim-steps-list">
+                            {anim.path.nodeIds.map((nid, idx) => (
+                              <span key={`${anim.id}-${idx}`} className="anim-step-chip">
+                                {idx + 1}. {nodeMap.get(nid)?.title || nid}
+                                {anim.path.nodeIds.length > 2 && (
+                                  <button
+                                    type="button"
+                                    aria-label="단계 제거"
+                                    title="단계 제거"
+                                    disabled={readonly}
+                                    onClick={() => setAnimPathNodes(anim.id, anim.path.nodeIds.filter((_, i) => i !== idx))}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="anim-steps-add">
+                            <select
+                              className="plain-input"
+                              aria-label="추가할 노드"
+                              value={addStepSel[anim.id] || data.nodes[0]?.id || ''}
+                              disabled={readonly || data.nodes.length === 0}
+                              onChange={(e) => setAddStepSel((prev) => ({ ...prev, [anim.id]: e.target.value }))}
+                            >
+                              {data.nodes.map((n) => (
+                                <option key={n.id} value={n.id}>
+                                  {n.title}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              disabled={readonly || data.nodes.length === 0}
+                              onClick={() => {
+                                const nid = addStepSel[anim.id] || data.nodes[0]?.id;
+                                if (nid) setAnimPathNodes(anim.id, [...anim.path.nodeIds, nid]);
+                              }}
+                            >
+                              + 단계 추가
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   );
                 })}
-
-                <h4>조합 재생</h4>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                  <select className="plain-input" style={{ flex: 1 }} value={comboMode} onChange={(e) => setComboMode(e.target.value as 'sequential' | 'concurrent')}>
-                    <option value="sequential">순차 재생</option>
-                    <option value="concurrent">동시 재생(순차 표시)</option>
-                  </select>
-                  <button type="button" className="btn primary sm" disabled={readonly || comboChecked.length === 0} onClick={createCombo}>
-                    조합 만들기 ({comboChecked.length})
-                  </button>
-                </div>
-                {data.combos.map((combo) => (
-                  <div className="anim-item combo" key={combo.id}>
-                    <div className="head">
-                      <button type="button" className="play" onClick={() => startPreview(combo.animationIds, combo.id)} title="조합 재생">▶</button>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <input
-                          className="anim-name-input"
-                          aria-label="조합 이름"
-                          value={combo.name}
-                          disabled={readonly}
-                          onChange={(e) =>
-                            updateData(
-                              (d) => {
-                                const c = d.combos.find((x) => x.id === combo.id);
-                                if (c) c.name = e.target.value;
-                              },
-                              { key: `combo:${combo.id}` },
-                            )
-                          }
-                        />
-                        <span className="sub">
-                          {combo.mode === 'sequential' ? '순차' : '동시'} · {combo.animationIds.length}개 애니메이션
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn danger sm"
-                        disabled={readonly}
-                        onClick={() =>
-                          updateData((d) => {
-                            d.combos = d.combos.filter((c) => c.id !== combo.id);
-                          })
-                        }
-                      >
-                        삭제
-                      </button>
-                    </div>
-                  </div>
-                ))}
 
                 <h4>프리뷰 속도</h4>
                 <p className="desc">단계 이동 속도는 프리뷰 컨트롤과 여기서 함께 조절됩니다.</p>
@@ -3228,7 +3206,7 @@ export default function Editor({
           <span>노드 <b>{data.nodes.length}</b></span>
           <span>연결선 <b>{data.edges.length}</b></span>
           <span>그룹 <b>{data.groups.length}</b></span>
-          <span>애니메이션 <b>{data.animations.length}</b> · 조합 <b>{data.combos.length}</b></span>
+          <span>애니메이션 <b>{data.animations.length}</b></span>
           <span>워크스페이스 <b>{workspace.name}</b> ({workspace.my_role})</span>
           <span>{readonly ? '읽기 전용으로 열람 중' : '개인 작업도 실시간으로 자동 저장됩니다'}</span>
         </footer>
