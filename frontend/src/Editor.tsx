@@ -198,6 +198,11 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
   };
 }
 
+interface HistorySnap {
+  data: DiagramData;
+  title: string;
+}
+
 interface PreviewStep {
   animId: string;
   nodeId: string;
@@ -242,6 +247,38 @@ export default function Editor({
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [comboChecked, setComboChecked] = useState<string[]>([]);
   const [comboMode, setComboMode] = useState<'sequential' | 'concurrent'>('sequential');
+  const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  // 실행취소/다시실행 히스토리
+  const titleRef = useRef(title);
+  const titleBeforeRef = useRef(title);
+  const historyRef = useRef<{ past: HistorySnap[]; future: HistorySnap[] }>({ past: [], future: [] });
+  const lastPushRef = useRef<{ time: number; key: string }>({ time: 0, key: '' });
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  useEffect(() => {
+    titleRef.current = title;
+  }, [title]);
+
+  const syncHistoryButtons = () => {
+    setCanUndo(historyRef.current.past.length > 0);
+    setCanRedo(historyRef.current.future.length > 0);
+  };
+
+  const pushHistory = (key?: string, snapOverride?: HistorySnap) => {
+    const cur = snapOverride?.data || latestRef.current;
+    if (!cur) return;
+    const nowMs = Date.now();
+    if (key && lastPushRef.current.key === key && nowMs - lastPushRef.current.time < 1200) return;
+    lastPushRef.current = { time: nowMs, key: key || '' };
+    historyRef.current.past.push({
+      data: cloneData(cur),
+      title: snapOverride?.title ?? titleRef.current,
+    });
+    if (historyRef.current.past.length > 100) historyRef.current.past.shift();
+    historyRef.current.future = [];
+    syncHistoryButtons();
+  };
 
   const worldRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -335,14 +372,47 @@ export default function Editor({
     return () => window.clearTimeout(timer);
   }, [data, title, loaded, docId, readonly]);
 
-  const updateData = (fn: (draft: DiagramData) => void) => {
+  const updateData = (fn: (draft: DiagramData) => void, opts?: { key?: string; history?: boolean }) => {
     if (readonly) return;
+    if (opts?.history !== false) pushHistory(opts?.key);
     setData((prev) => {
       if (!prev) return prev;
       const next = cloneData(prev);
       fn(next);
       return next;
     });
+  };
+
+  const restoreSnap = (snap: HistorySnap) => {
+    setData(cloneData(snap.data));
+    setTitle(snap.title);
+    latestRef.current = cloneData(snap.data);
+    setSelectedNodeIds((prev) => prev.filter((id) => snap.data.nodes.some((n) => n.id === id)));
+    if (selectedEdgeId && !snap.data.edges.some((e) => e.id === selectedEdgeId)) {
+      setSelectedEdgeId(null);
+    }
+    lastPushRef.current = { time: 0, key: '' };
+    syncHistoryButtons();
+  };
+
+  const undo = () => {
+    if (readonly || preview) return;
+    const past = historyRef.current.past;
+    const cur = latestRef.current;
+    if (!cur || past.length === 0) return;
+    historyRef.current.future.push({ data: cloneData(cur), title: titleRef.current });
+    const prev = past.pop()!;
+    restoreSnap(prev);
+  };
+
+  const redo = () => {
+    if (readonly || preview) return;
+    const future = historyRef.current.future;
+    const cur = latestRef.current;
+    if (!cur || future.length === 0) return;
+    historyRef.current.past.push({ data: cloneData(cur), title: titleRef.current });
+    const next = future.pop()!;
+    restoreSnap(next);
   };
 
   const nodeMap = useMemo(() => new Map((data?.nodes || []).map((n) => [n.id, n])), [data]);
@@ -497,9 +567,14 @@ export default function Editor({
       : starts.set(node.id, { x: node.x, y: node.y });
     const startX = e.clientX;
     const startY = e.clientY;
+    let pushed = false;
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) / zoom;
       const dy = (ev.clientY - startY) / zoom;
+      if (!pushed && Math.hypot(dx, dy) > 3) {
+        pushHistory();
+        pushed = true;
+      }
       setData((prev) => {
         if (!prev) return prev;
         const next = cloneData(prev);
@@ -516,6 +591,69 @@ export default function Editor({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const worldCoordsFromClient = (clientX: number, clientY: number): Pt => {
+    const rect = worldRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return { x: 0, y: 0 };
+    return {
+      x: Math.max(0, Math.min(WORLD_W, ((clientX - rect.left) / rect.width) * WORLD_W)),
+      y: Math.max(0, Math.min(WORLD_H, ((clientY - rect.top) / rect.height) * WORLD_H)),
+    };
+  };
+
+  // 드래그 선택: 워크스페이스 캔버스 전체(스크롤 영역 포함) 기준. Shift를 누르면 기존 선택에 추가한다.
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (preview) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest('.node-card') ||
+      target.closest('[data-edge-hit]') ||
+      target.closest('.moving-icon') ||
+      target.closest('.step-controls') ||
+      target.closest('.step-list-card')
+    ) {
+      return;
+    }
+    const start = worldCoordsFromClient(e.clientX, e.clientY);
+    let current = start;
+    const shift = e.shiftKey;
+    const prevSelection = [...selectedNodeIds];
+    const onMove = (ev: PointerEvent) => {
+      current = worldCoordsFromClient(ev.clientX, ev.clientY);
+      setDragSel({
+        x: Math.min(start.x, current.x),
+        y: Math.min(start.y, current.y),
+        w: Math.abs(current.x - start.x),
+        h: Math.abs(current.y - start.y),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDragSel(null);
+      const rect = {
+        x: Math.min(start.x, current.x),
+        y: Math.min(start.y, current.y),
+        w: Math.abs(current.x - start.x),
+        h: Math.abs(current.y - start.y),
+      };
+      if (rect.w < 4 && rect.h < 4) {
+        if (!shift) {
+          setSelectedNodeIds([]);
+          setSelectedEdgeId(null);
+          setPendingSource(null);
+        }
+        return;
+      }
+      const hits = (latestRef.current?.nodes || [])
+        .filter((n) => n.x < rect.x + rect.w && n.x + n.w > rect.x && n.y < rect.y + rect.h && n.y + n.h > rect.y)
+        .map((n) => n.id);
+      setSelectedNodeIds(shift ? Array.from(new Set([...prevSelection, ...hits])) : hits);
+      if (hits.length > 0) setSelectedEdgeId(null);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -557,6 +695,17 @@ export default function Editor({
       const target = e.target as HTMLElement;
       const tag = target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedNodeIds.length > 0 || selectedEdgeId) {
           e.preventDefault();
@@ -682,10 +831,13 @@ export default function Editor({
   };
 
   const updateAnim = (id: string, fn: (a: AnimationDef) => void) => {
-    updateData((d) => {
-      const a = d.animations.find((x) => x.id === id);
-      if (a) fn(a);
-    });
+    updateData(
+      (d) => {
+        const a = d.animations.find((x) => x.id === id);
+        if (a) fn(a);
+      },
+      { key: `anim:${id}` },
+    );
   };
 
   const buildSteps = (animIds: string[]): PreviewStep[] => {
@@ -1032,10 +1184,13 @@ export default function Editor({
   const canEdit = !readonly;
 
   const updateNode = (id: string, partial: Partial<DiagramNode>) => {
-    updateData((d) => {
-      const n = d.nodes.find((x) => x.id === id);
-      if (n) Object.assign(n, partial);
-    });
+    updateData(
+      (d) => {
+        const n = d.nodes.find((x) => x.id === id);
+        if (n) Object.assign(n, partial);
+      },
+      { key: `node:${id}` },
+    );
   };
 
   return (
@@ -1049,7 +1204,21 @@ export default function Editor({
         {preview ? (
           <span style={{ fontWeight: 800 }}>{title}</span>
         ) : (
-          <input className="doc-title-input" value={title} disabled={readonly} onChange={(e) => setTitle(e.target.value)} aria-label="문서 제목" />
+          <input
+            className="doc-title-input"
+            value={title}
+            disabled={readonly}
+            onFocus={() => {
+              titleBeforeRef.current = title;
+            }}
+            onBlur={() => {
+              if (title !== titleBeforeRef.current && latestRef.current) {
+                pushHistory(undefined, { data: latestRef.current, title: titleBeforeRef.current });
+              }
+            }}
+            onChange={(e) => setTitle(e.target.value)}
+            aria-label="문서 제목"
+          />
         )}
         {!preview && (
           <span className={`saved ${saveState === 'saving' ? 'saving' : ''}`}>
@@ -1062,6 +1231,8 @@ export default function Editor({
         <div className="spacer" style={{ flex: 1 }} />
         {!preview && (
           <>
+            <button type="button" className="btn ghost sm" onClick={undo} disabled={readonly || !canUndo} title="실행 취소 (Ctrl+Z)" aria-label="실행 취소">↶</button>
+            <button type="button" className="btn ghost sm" onClick={redo} disabled={readonly || !canRedo} title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행">↷</button>
             <button type="button" className="btn ghost sm" onClick={() => void startPreview(data.animations.map((a) => a.id))} disabled={data.animations.length === 0}>
               ▶ 프리뷰
             </button>
@@ -1125,13 +1296,7 @@ export default function Editor({
           className="canvas-area"
           tabIndex={0}
           onPaste={(e) => void handlePaste(e)}
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setSelectedNodeIds([]);
-              setSelectedEdgeId(null);
-              setPendingSource(null);
-            }
-          }}
+          onPointerDown={handleCanvasPointerDown}
         >
           {preview && (
             <>
@@ -1184,12 +1349,6 @@ export default function Editor({
               ref={worldRef}
               className="world"
               style={{ transform: `scale(${zoom})` }}
-              onPointerDown={(e) => {
-                if (e.target === e.currentTarget) {
-                  setSelectedNodeIds([]);
-                  setSelectedEdgeId(null);
-                }
-              }}
             >
               {/* 그룹 */}
               {data.groups.map((g) => {
@@ -1231,6 +1390,7 @@ export default function Editor({
                   return (
                     <g key={edge.id}>
                       <path
+                        data-edge-hit="true"
                         d={d}
                         fill="none"
                         stroke="transparent"
@@ -1332,6 +1492,23 @@ export default function Editor({
                 </div>
               ))}
 
+              {dragSel && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: dragSel.x,
+                    top: dragSel.y,
+                    width: dragSel.w,
+                    height: dragSel.h,
+                    border: '1.5px solid #4f46e5',
+                    background: 'rgba(99,102,241,0.12)',
+                    borderRadius: 4,
+                    zIndex: 999,
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+
               {/* 이동 아이콘 */}
               {preview && iconPos && (
                 <div
@@ -1359,7 +1536,7 @@ export default function Editor({
                   ? pendingSource
                     ? '연결할 대상 노드를 클릭하세요'
                     : '연결 시작 노드를 클릭하세요'
-                  : '노드를 드래그해 이동 · 텍스트/이미지/SVG 붙여넣기(Ctrl+V) 가능'}
+                  : '드래그 선택 · Shift 클릭/드래그 다중선택 · 노드 드래그 이동 · Ctrl+Z 실행취소'}
               </div>
             </>
           )}
@@ -1383,10 +1560,13 @@ export default function Editor({
                         value={selectedEdge.label}
                         disabled={readonly}
                         onChange={(e) =>
-                          updateData((d) => {
-                            const ed = d.edges.find((x) => x.id === selectedEdge.id);
-                            if (ed) ed.label = e.target.value;
-                          })
+                          updateData(
+                            (d) => {
+                              const ed = d.edges.find((x) => x.id === selectedEdge.id);
+                              if (ed) ed.label = e.target.value;
+                            },
+                            { key: `edge:${selectedEdge.id}` },
+                          )
                         }
                         placeholder="연결선 설명 (선택)"
                       />
