@@ -1763,9 +1763,21 @@ export default function Editor({
     const stage = worldRef.current;
     if (!stage) return null;
     const wrapper = document.createElement('div');
-    wrapper.style.cssText = `position:fixed;left:-100000px;top:0;width:${bounds.w}px;height:${bounds.h}px;overflow:hidden;background:#ffffff;`;
+    wrapper.style.cssText = `position:fixed;left:0;top:0;transform:translateX(-100000px);width:${bounds.w}px;height:${bounds.h}px;overflow:hidden;background:#ffffff;`;
     const clone = stage.cloneNode(true) as HTMLElement;
     clone.style.cssText = `position:absolute;left:${-bounds.x}px;top:${-bounds.y}px;width:${bounds.w}px;height:${bounds.h}px;transform:none;overflow:visible;`;
+    // 캡처에는 선택되지 않은 상태의 모양으로 남는다: 선택 표시 클래스·핸들과 선택 강조 요소를 제거한다
+    clone.querySelectorAll('.node-card.selected, .node-card.connect-pending').forEach((el) => {
+      el.classList.remove('selected', 'connect-pending');
+    });
+    clone.querySelectorAll('.node-resize-handle').forEach((el) => el.remove());
+    clone.querySelectorAll('[data-export-exclude]').forEach((el) => el.remove());
+    clone.querySelectorAll('path').forEach((p) => {
+      if (p.getAttribute('stroke') === '#4f46e5') {
+        p.setAttribute('stroke', 'url(#edgeGrad)');
+        p.setAttribute('stroke-width', '3.2');
+      }
+    });
     wrapper.appendChild(clone);
     document.body.appendChild(wrapper);
     return wrapper;
@@ -1803,23 +1815,28 @@ export default function Editor({
       wrapper = prepareExportElement(bounds);
       if (!wrapper) throw new Error('내보내기 준비 실패');
       await new Promise((r) => window.setTimeout(r, 80));
+      // 캡처용 복제본의 화면 밖 배치(transform)를 제거해 내용이 원점에 그려지게 한다
+      const captureStyle = { left: '0px', top: '0px', position: 'absolute', transform: 'none' } as const;
       if (format === 'svg') {
-        const svgText = await toSvg(wrapper, { filter, backgroundColor: '#ffffff' });
+        const svgDataUrl = await toSvg(wrapper, { filter, backgroundColor: '#ffffff', style: captureStyle });
+        const svgText = svgDataUrl.startsWith('data:')
+          ? decodeURIComponent(svgDataUrl.slice(svgDataUrl.indexOf(',') + 1))
+          : svgDataUrl;
         downloadBlob(`${baseName}.svg`, new Blob([svgText], { type: 'image/svg+xml' }));
       } else if (format === 'png' || format === 'jpg') {
         const maker = format === 'png' ? toPng : toJpeg;
-        const dataUrl = await maker(wrapper, { filter, pixelRatio: 2, backgroundColor: '#ffffff', quality: 0.92 });
+        const dataUrl = await maker(wrapper, { filter, pixelRatio: 2, backgroundColor: '#ffffff', quality: 0.92, style: captureStyle });
         const a = document.createElement('a');
         a.href = dataUrl;
         a.download = `${baseName}.${format}`;
         a.click();
       } else if (format === 'pdf') {
-        const dataUrl = await toPng(wrapper, { filter, pixelRatio: 2, backgroundColor: '#ffffff' });
+        const dataUrl = await toJpeg(wrapper, { filter, pixelRatio: 2, backgroundColor: '#ffffff', quality: 0.92, style: captureStyle });
         const w = bounds.w;
         const h = bounds.h;
         const pdf = new jsPDF({ orientation: w >= h ? 'landscape' : 'portrait', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
-        pdf.addImage(dataUrl, 'PNG', 0, 0, w, h);
-        pdf.save(`${baseName}.pdf`);
+        pdf.addImage(dataUrl, 'JPEG', 0, 0, w, h);
+        downloadBlob(`${baseName}.pdf`, pdf.output('blob'));
       }
     } catch (e) {
       window.alert(e instanceof Error ? `내보내기 실패: ${e.message}` : '내보내기 실패');
@@ -2437,7 +2454,7 @@ export default function Editor({
                       />
                       <path d={d} fill="none" stroke="#ffffff" strokeWidth={7} opacity={0.55} strokeLinecap="round" pointerEvents="none" />
                       {selectedEdgeIds.includes(edge.id) && (
-                        <path d={d} fill="none" stroke="#818cf8" strokeWidth={11} opacity={0.28} strokeLinecap="round" pointerEvents="none" />
+                        <path data-export-exclude="true" d={d} fill="none" stroke="#818cf8" strokeWidth={11} opacity={0.28} strokeLinecap="round" pointerEvents="none" />
                       )}
                       <path
                         d={d}
@@ -2450,6 +2467,7 @@ export default function Editor({
                       {selectedEdgeIds.includes(edge.id) && anchors && (
                         <>
                           <circle
+                            data-export-exclude="true"
                             cx={anchors.sx}
                             cy={anchors.sy}
                             r={6}
@@ -2459,6 +2477,7 @@ export default function Editor({
                             pointerEvents="none"
                           />
                           <circle
+                            data-export-exclude="true"
                             cx={anchors.tx}
                             cy={anchors.ty}
                             r={6}
