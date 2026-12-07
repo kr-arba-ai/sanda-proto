@@ -114,8 +114,8 @@ function TopBar({ user, onLogout, left }: { user: User; onLogout: () => void; le
 
 function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
   const [tab, setTab] = useState<'login' | 'signup'>('login');
-  const [loginId, setLoginId] = useState('user1');
-  const [password, setPassword] = useState('1234');
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
@@ -223,7 +223,7 @@ function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) {
               <p className="sub">계정으로 로그인하면 내 워크스페이스와 문서에 접근할 수 있습니다.</p>
               <div className="field">
                 <label htmlFor="loginId">아이디 또는 이메일</label>
-                <input id="loginId" value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="user1" />
+                <input id="loginId" value={loginId} onChange={(e) => setLoginId(e.target.value)} />
               </div>
               <div className="field">
                 <label htmlFor="password">비밀번호</label>
