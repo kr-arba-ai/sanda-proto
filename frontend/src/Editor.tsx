@@ -448,6 +448,8 @@ export default function Editor({
   const [autoPlay, setAutoPlay] = useState(false);
   const [loopMode, setLoopMode] = useState<'stepRepeat' | 'repeat'>('repeat');
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [groupNameDraft, setGroupNameDraft] = useState('');
   const [thumbnailAssetId, setThumbnailAssetId] = useState<string | null>(null);
   const [addStepAnimId, setAddStepAnimId] = useState<string | null>(null);
   const [dragSel, setDragSel] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -672,15 +674,24 @@ export default function Editor({
             if (msg.type === 'presence') {
               setPresence(Number(msg.count || 1));
             } else if (msg.type === 'thumbnail') {
-              setThumbnailAssetId(msg.thumbnail_asset_id ?? null);
+              if (!msg.docId || msg.docId === docId) setThumbnailAssetId(msg.thumbnail_asset_id ?? null);
             } else if (msg.type === 'doc' && msg.data && latestRef.current) {
-              const incoming = cleanDiagram(msg.data);
-              if (JSON.stringify(incoming) !== JSON.stringify(latestRef.current)) {
-                applyingRemoteRef.current = true;
-                setData(incoming);
-                if (msg.title) setTitle(String(msg.title));
-                setRemoteNotice('다른 사용자의 변경이 실시간으로 반영되었습니다.');
-                window.setTimeout(() => setRemoteNotice(''), 3500);
+              // 다른 문서의 메시지는 무시하고, 내 저장 메아리(같은 계정)는 적용하지 않아 내 작업이 되돌아가지 않게 한다
+              const isOtherDoc = msg.docId && msg.docId !== docId;
+              const isSelf = msg.fromUserId && msg.fromUserId === currentUser.id;
+              if (!isOtherDoc && !isSelf) {
+                const incoming = cleanDiagram(msg.data);
+                const isDirty =
+                  JSON.stringify({ title: titleRef.current, data: latestRef.current }) !== lastSavedJsonRef.current;
+                if (!isDirty && JSON.stringify(incoming) !== JSON.stringify(latestRef.current)) {
+                  applyingRemoteRef.current = true;
+                  setData(incoming);
+                  const nextTitle = msg.title ? String(msg.title) : titleRef.current;
+                  if (msg.title) setTitle(nextTitle);
+                  lastSavedJsonRef.current = JSON.stringify({ title: nextTitle, data: incoming });
+                  setRemoteNotice('다른 사용자의 변경이 실시간으로 반영되었습니다.');
+                  window.setTimeout(() => setRemoteNotice(''), 3500);
+                }
               }
             } else if (msg.type === 'sync' && msg.data && !loadedRef.current) {
               // 초기 로드 경합 시 무시 (REST 로드 결과 우선)
@@ -1434,6 +1445,23 @@ export default function Editor({
       });
       d.groups.push({ id: gid, name: `그룹 ${d.groups.length + 1}`, nodeIds: [...selectedNodeIds] });
     });
+  };
+
+  const renameGroup = (gid: string, name: string) => {
+    if (readonly) return;
+    updateData(
+      (d) => {
+        const gr = d.groups.find((x) => x.id === gid);
+        if (gr) gr.name = name;
+      },
+      { key: `group:${gid}` },
+    );
+  };
+
+  const commitGroupNameEdit = (gid: string) => {
+    const next = groupNameDraft.trim();
+    setEditingGroupId(null);
+    if (next) renameGroup(gid, next);
   };
 
   const ungroup = (gid: string) => {
@@ -2488,7 +2516,40 @@ export default function Editor({
                     style={{ left: box.x, top: box.y, width: box.w, height: box.h, cursor: preview || readonly ? 'default' : 'grab' }}
                     onPointerDown={(e) => startGroupDrag(e, g)}
                   >
-                    <span className="group-label">{g.name}</span>
+                    {editingGroupId === g.id ? (
+                      <input
+                        data-export-exclude="true"
+                        className="group-label-input"
+                        aria-label="그룹 이름"
+                        value={groupNameDraft}
+                        disabled={readonly}
+                        autoFocus
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setGroupNameDraft(e.target.value)}
+                        onBlur={() => commitGroupNameEdit(g.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitGroupNameEdit(g.id);
+                          if (e.key === 'Escape') setEditingGroupId(null);
+                          e.stopPropagation();
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      />
+                    ) : (
+                      <span
+                        className="group-label"
+                        title={readonly || preview ? undefined : '더블클릭하여 이름 변경'}
+                        onDoubleClick={(e) => {
+                          if (!preview && !readonly) {
+                            e.stopPropagation();
+                            setGroupNameDraft(g.name);
+                            setEditingGroupId(g.id);
+                          }
+                        }}
+                      >
+                        {g.name}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -3181,7 +3242,13 @@ export default function Editor({
                     <h4>그룹 목록</h4>
                     {data.groups.map((g) => (
                       <div className="insp-list-item" key={g.id}>
-                        <b>{g.name}</b>
+                        <input
+                          className="anim-name-input"
+                          aria-label="그룹 이름"
+                          value={g.name}
+                          disabled={readonly}
+                          onChange={(e) => renameGroup(g.id, e.target.value)}
+                        />
                         <span>
                           {g.nodeIds.map((id) => nodeMap.get(id)?.title || '?').join(', ')}
                         </span>

@@ -1552,7 +1552,7 @@ fn broadcast_presence(state: &AppState, doc_id: &str) {
     broadcast_doc(state, doc_id, &payload, None);
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState, doc_id: String, _role: String) {
+async fn handle_socket(socket: WebSocket, state: AppState, doc_id: String, _role: String, user_id: String) {
     let (mut sender, mut receiver) = socket.split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let conn_id = new_id();
@@ -1593,7 +1593,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, doc_id: String, _role
                             }
                             let payload = json!({
                                 "type": "doc", "docId": doc_id, "data": data,
-                                "title": title, "savedAt": now()
+                                "title": title, "savedAt": now(), "fromUserId": user_id
                             })
                             .to_string();
                             broadcast_doc(&state, &doc_id, &payload, Some(&conn_id));
@@ -1635,7 +1635,8 @@ async fn doc_ws(
     };
     let doc_clone = doc_id.clone();
     let state_clone = state.clone();
-    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state_clone, doc_clone, role)))
+    let user_id = user.id.clone();
+    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state_clone, doc_clone, role, user_id)))
 }
 
 async fn health() -> Json<Value> {
