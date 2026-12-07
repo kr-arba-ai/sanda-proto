@@ -17,8 +17,9 @@ build/
 *.sqlite
 *.sqlite3
 
-# Uploaded local assets
+# Uploaded local assets & local DB
 /uploads/
+data/
 
 # Editor / OS
 .vscode/
