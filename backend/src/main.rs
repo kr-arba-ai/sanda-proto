@@ -364,6 +364,62 @@ fn anchors_example_diagram() -> Value {
     })
 }
 
+fn comprehensive_test_diagram() -> Value {
+    json!({
+        "nodes": [
+            { "id": "t-sec-a", "type": "text", "title": "A. 기본 노드", "text": "텍스트/이미지/SVG/아이콘 노드", "url": "", "x": 80, "y": 40, "w": 340, "h": 56, "z": 1, "groupId": null, "icon": "A" },
+            { "id": "t-a1", "type": "text", "title": "텍스트 노드", "text": "더블클릭해 인라인 편집해 보세요.", "url": "", "x": 80, "y": 120, "w": 220, "h": 96, "z": 2, "groupId": null, "icon": "T" },
+            { "id": "t-a2", "type": "icon", "title": "아이콘 노드", "text": "아이콘 문자 변경", "url": "", "x": 320, "y": 120, "w": 180, "h": 96, "z": 3, "groupId": null, "icon": "★" },
+            { "id": "t-a3", "type": "image", "title": "이미지 노드", "text": "", "url": "", "x": 80, "y": 240, "w": 220, "h": 140, "z": 4, "groupId": null },
+            { "id": "t-a4", "type": "svg", "title": "SVG 노드", "text": "", "url": "", "x": 320, "y": 240, "w": 220, "h": 140, "z": 5, "groupId": null, "svgCode": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 120'><rect x='8' y='8' width='184' height='104' rx='16' fill='#eef2ff' stroke='#6366f1' stroke-width='4'/><polygon points='100,18 118,50 152,52 125,73 134,106 100,89 66,106 75,73 48,52 82,50' fill='#f59e0b'/></svg>" },
+            { "id": "t-sec-b", "type": "text", "title": "B. 연결과 방향", "text": "단방향·양방향·다중 연결·URL", "url": "", "x": 560, "y": 40, "w": 380, "h": 56, "z": 6, "groupId": null, "icon": "B" },
+            { "id": "t-b1", "type": "text", "title": "보내기", "text": "", "url": "", "x": 560, "y": 120, "w": 180, "h": 96, "z": 7, "groupId": null, "icon": "B" },
+            { "id": "t-b2", "type": "text", "title": "받기 1", "text": "", "url": "", "x": 800, "y": 120, "w": 180, "h": 96, "z": 8, "groupId": null, "icon": "1" },
+            { "id": "t-b3", "type": "text", "title": "받기 2", "text": "", "url": "", "x": 800, "y": 240, "w": 180, "h": 96, "z": 9, "groupId": null, "icon": "2" },
+            { "id": "t-b4", "type": "text", "title": "받기 3", "text": "", "url": "", "x": 560, "y": 240, "w": 180, "h": 96, "z": 10, "groupId": null, "icon": "3" },
+            { "id": "t-u1", "type": "icon", "title": "외부 링크", "text": "프리뷰에서 클릭해 이동", "url": "https://example.com", "x": 560, "y": 360, "w": 200, "h": 96, "z": 11, "groupId": null, "icon": "↗" },
+            { "id": "t-sec-c", "type": "text", "title": "C. 그룹과 겹침", "text": "그룹 상자 드래그·앞뒤 순서", "url": "", "x": 1040, "y": 40, "w": 380, "h": 56, "z": 12, "groupId": null, "icon": "C" },
+            { "id": "t-c1", "type": "text", "title": "그룹 노드 1", "text": "", "url": "", "x": 1040, "y": 120, "w": 180, "h": 96, "z": 13, "groupId": "t-g1", "icon": "1" },
+            { "id": "t-c2", "type": "text", "title": "그룹 노드 2", "text": "", "url": "", "x": 1240, "y": 120, "w": 180, "h": 96, "z": 14, "groupId": "t-g1", "icon": "2" },
+            { "id": "t-c3", "type": "text", "title": "그룹 노드 3", "text": "", "url": "", "x": 1140, "y": 240, "w": 180, "h": 96, "z": 15, "groupId": "t-g1", "icon": "3" },
+            { "id": "t-o1", "type": "text", "title": "뒤 노드", "text": "z가 낮은 노드", "url": "", "x": 1040, "y": 400, "w": 220, "h": 120, "z": 16, "groupId": null, "icon": "뒤" },
+            { "id": "t-o2", "type": "text", "title": "앞 노드", "text": "z가 높은 노드 (겹침 테스트)", "url": "", "x": 1160, "y": 440, "w": 220, "h": 120, "z": 17, "groupId": null, "icon": "앞" },
+            { "id": "t-sec-d", "type": "text", "title": "D. 애니메이션", "text": "순방향·역방향·양방향·단방향 왕복(두 연결선)", "url": "", "x": 80, "y": 620, "w": 460, "h": 56, "z": 18, "groupId": null, "icon": "D" },
+            { "id": "t-d1", "type": "text", "title": "출발 D", "text": "", "url": "", "x": 80, "y": 720, "w": 200, "h": 96, "z": 19, "groupId": null, "icon": "D" },
+            { "id": "t-d2", "type": "text", "title": "도착 D", "text": "", "url": "", "x": 360, "y": 720, "w": 200, "h": 96, "z": 20, "groupId": null, "icon": "D" },
+            { "id": "t-e1", "type": "text", "title": "출발 E", "text": "", "url": "", "x": 640, "y": 720, "w": 200, "h": 96, "z": 21, "groupId": null, "icon": "E" },
+            { "id": "t-e2", "type": "text", "title": "도착 E", "text": "", "url": "", "x": 920, "y": 720, "w": 200, "h": 96, "z": 22, "groupId": null, "icon": "E" }
+        ],
+        "edges": [
+            { "id": "t-e-a1", "source": "t-a1", "target": "t-a2", "arrow": "one", "label": "" },
+            { "id": "t-e-a2", "source": "t-a3", "target": "t-a4", "arrow": "one", "label": "" },
+            { "id": "t-e-b1", "source": "t-b1", "target": "t-b2", "arrow": "one", "label": "단방향" },
+            { "id": "t-e-b2", "source": "t-b1", "target": "t-b3", "arrow": "one", "label": "" },
+            { "id": "t-e-b3", "source": "t-b4", "target": "t-b1", "arrow": "two", "label": "양방향" },
+            { "id": "t-e-b4", "source": "t-b2", "target": "t-b3", "arrow": "one", "label": "아래로" },
+            { "id": "t-e-b5", "source": "t-b3", "target": "t-b2", "arrow": "one", "label": "위로(돌아오기)" },
+            { "id": "t-e-b6", "source": "t-b2", "target": "t-u1", "arrow": "one", "label": "" },
+            { "id": "t-e-c1", "source": "t-c1", "target": "t-c2", "arrow": "one", "label": "" },
+            { "id": "t-e-c2", "source": "t-c2", "target": "t-c3", "arrow": "one", "label": "" },
+            { "id": "t-e-dfwd", "source": "t-d1", "target": "t-d2", "arrow": "one", "label": "가는 길" },
+            { "id": "t-e-dback", "source": "t-d2", "target": "t-d1", "arrow": "one", "label": "돌아오는 길" },
+            { "id": "t-e-dbi", "source": "t-e1", "target": "t-e2", "arrow": "two", "label": "양방향" }
+        ],
+        "groups": [
+            { "id": "t-g1", "name": "테스트 그룹", "nodeIds": ["t-c1", "t-c2", "t-c3"] }
+        ],
+        "animations": [
+            { "id": "t-a-fwd", "name": "순방향 이동 (→)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["t-d1", "t-d2"], "edgeIds": ["t-e-dfwd"] }, "speed": 1 },
+            { "id": "t-a-rev", "name": "역방향 이동 (←)", "moving": { "kind": "icon", "label": "◀", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["t-d2", "t-d1"], "edgeIds": ["t-e-dback"] }, "speed": 1 },
+            { "id": "t-a-rt", "name": "단방향 왕복 (→ 돌아오기 ←)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["t-d1", "t-d2", "t-d1"], "edgeIds": ["t-e-dfwd", "t-e-dback"] }, "speed": 1 },
+            { "id": "t-a-bi", "name": "양방향 왕복 (→ ←)", "moving": { "kind": "icon", "label": "▶", "text": "" }, "path": { "kind": "custom", "edgeId": null, "nodeIds": ["t-e1", "t-e2", "t-e1"], "edgeIds": ["t-e-dbi", "t-e-dbi"] }, "speed": 1 }
+        ],
+        "combos": [
+            { "id": "t-c-all", "name": "종합 애니메이션 전체 (순차)", "animationIds": ["t-a-fwd", "t-a-rev", "t-a-rt", "t-a-bi"], "mode": "sequential" }
+        ]
+    })
+}
+
 fn seed_test_users(conn: &Connection) {
     // user1 ~ user10 / 비밀번호 1234
     for i in 1..=10 {
@@ -483,6 +539,22 @@ fn seed_test_users(conn: &Connection) {
                 let _ = conn.execute(
                     "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
                     params![new_id(), ws_id, anc_title, anchors_example_diagram().to_string(), uid, t4],
+                );
+            }
+            // 종합 테스트 문서 (없을 때만 시드)
+            let comp_title = "종합 테스트 문서 (모든 기능)";
+            let comp_exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM documents WHERE workspace_id = ?1 AND title = ?2)",
+                    params![ws_id, comp_title],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !comp_exists {
+                let t5 = now();
+                let _ = conn.execute(
+                    "INSERT INTO documents (id, workspace_id, title, data, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                    params![new_id(), ws_id, comp_title, comprehensive_test_diagram().to_string(), uid, t5],
                 );
             }
         }

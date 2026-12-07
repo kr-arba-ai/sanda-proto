@@ -4,6 +4,7 @@ draw.io처럼 노드를 연결해 그리고, 아이콘 애니메이션으로 흐
 
 - 요구사항: `REQUIREMENTS.md`
 - 기획: `PLANNING.md`
+- 테스트 체크리스트: `TESTING.md`
 - 작업 이력: `WORKLOG.md`
 - 초기 HTML 목업: `mockup/index.html`
 
