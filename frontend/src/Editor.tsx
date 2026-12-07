@@ -428,7 +428,7 @@ export default function Editor({
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
-  const [loopMode, setLoopMode] = useState<'pingpong' | 'repeat'>('pingpong');
+  const [loopMode, setLoopMode] = useState<'stepRepeat' | 'repeat'>('repeat');
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [comboChecked, setComboChecked] = useState<string[]>([]);
   const [comboMode, setComboMode] = useState<'sequential' | 'concurrent'>('sequential');
@@ -475,7 +475,7 @@ export default function Editor({
   const iconPosRef = useRef<Pt | null>(null);
   const animTokenRef = useRef(0);
   const lastDurationRef = useRef(900);
-  const pingDirRef = useRef<1 | -1>(1);
+  const stepPhaseRef = useRef<'forward' | 'repeatBack' | 'repeatFwd'>('forward');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const inspectorFileRef = useRef<HTMLInputElement | null>(null);
   const animFileRefs = useRef(new Map<string, HTMLInputElement | null>());
@@ -1469,6 +1469,7 @@ export default function Editor({
 
   const manualStep = (idx: number) => {
     setAutoPlay(false);
+    stepPhaseRef.current = 'forward';
     animateToStep(idx);
   };
 
@@ -1488,7 +1489,7 @@ export default function Editor({
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
     setTravelDir(null);
-    pingDirRef.current = 1;
+    stepPhaseRef.current = 'forward';
     setAutoPlay(true);
     stepIdxRef.current = 0;
     setStepIdx(0);
@@ -1505,24 +1506,27 @@ export default function Editor({
     setPreview(false);
   };
 
-  // 자동 재생: 단계 반복(왔다갔다) 또는 처음부터 반복
+  // 자동 재생: 처음부터 반복(순서대로 처음부터) 또는 단계 반복(그 단계를 반복 재생)
   useEffect(() => {
     if (!preview || !autoPlay || previewSteps.length < 2) return;
     const timer = window.setTimeout(() => {
       const last = previewSteps.length - 1;
       if (loopMode === 'repeat') {
-        pingDirRef.current = 1;
         animateToStep(stepIdx >= last ? 0 : stepIdx + 1);
       } else {
-        let next = stepIdx + pingDirRef.current;
-        if (next > last) {
-          pingDirRef.current = -1;
-          next = last - 1;
-        } else if (next < 0) {
-          pingDirRef.current = 1;
-          next = 1;
+        // 단계 반복: 방금 재생한 구간을 되돌아갔다가 다시 재생한 뒤 다음 단계로
+        const phase = stepPhaseRef.current;
+        if (phase === 'repeatBack' && stepIdx > 0) {
+          stepPhaseRef.current = 'repeatFwd';
+          animateToStep(stepIdx - 1);
+        } else if (phase === 'repeatFwd') {
+          stepPhaseRef.current = 'forward';
+          animateToStep(stepIdx + 1);
+        } else {
+          stepPhaseRef.current = 'repeatBack';
+          animateToStep(stepIdx >= last ? 0 : stepIdx + 1);
+          if (stepIdx >= last) stepPhaseRef.current = 'forward';
         }
-        animateToStep(Math.max(0, next));
       }
     }, lastDurationRef.current + 500);
     return () => window.clearTimeout(timer);
@@ -2066,11 +2070,11 @@ export default function Editor({
                   {autoPlay ? '❚❚ 일시정지' : '▶ 자동 재생'}
                 </button>
                 <div className="speed-group dark" aria-label="반복 방식">
-                  <button type="button" className={`speed-btn ${loopMode === 'pingpong' ? 'on' : ''}`} onClick={() => setLoopMode('pingpong')}>
-                    단계 반복
-                  </button>
                   <button type="button" className={`speed-btn ${loopMode === 'repeat' ? 'on' : ''}`} onClick={() => setLoopMode('repeat')}>
                     처음부터 반복
+                  </button>
+                  <button type="button" className={`speed-btn ${loopMode === 'stepRepeat' ? 'on' : ''}`} onClick={() => setLoopMode('stepRepeat')}>
+                    단계 반복
                   </button>
                 </div>
                 <div className="divider-v" />
