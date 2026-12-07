@@ -423,6 +423,7 @@ export default function Editor({
   const [preview, setPreview] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [previewAnimIds, setPreviewAnimIds] = useState<string[]>([]);
+  const [previewSourceComboId, setPreviewSourceComboId] = useState<string | null>(null);
   const [previewSteps, setPreviewSteps] = useState<PreviewStep[]>([]);
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
@@ -474,6 +475,7 @@ export default function Editor({
   const stepsRef = useRef<PreviewStep[]>([]);
   const iconPosRef = useRef<Pt | null>(null);
   const animTokenRef = useRef(0);
+  const dragAnimRef = useRef<string | null>(null);
   const lastDurationRef = useRef(900);
   const stepPhaseRef = useRef<'forward' | 'repeatBack' | 'repeatFwd'>('forward');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1480,7 +1482,7 @@ export default function Editor({
     animateToStep(idx);
   };
 
-  const startPreview = (animIds: string[]) => {
+  const startPreview = (animIds: string[], sourceComboId?: string | null) => {
     if (!data) return;
     const validIds = animIds.filter((id) => {
       const a = data.animations.find((x) => x.id === id);
@@ -1495,6 +1497,7 @@ export default function Editor({
     stepsRef.current = steps;
     setPreviewSteps(steps);
     setPreviewAnimIds(validIds);
+    setPreviewSourceComboId(sourceComboId ?? null);
     setTravelDir(null);
     stepPhaseRef.current = 'forward';
     setAutoPlay(false);
@@ -1511,6 +1514,39 @@ export default function Editor({
     cancelAnim();
     setAutoPlay(false);
     setPreview(false);
+    setPreviewSourceComboId(null);
+  };
+
+  // 프리뷰 재생 순서에서 애니메이션 그룹을 이동한다 (조합에서 시작했으면 조합 순서도 함께 저장)
+  const moveAnimTo = (animId: string, toIndex: number) => {
+    const from = previewAnimIds.indexOf(animId);
+    if (from < 0) return;
+    const to = Math.max(0, Math.min(previewAnimIds.length - 1, toIndex));
+    if (from === to) return;
+    const next = [...previewAnimIds];
+    next.splice(from, 1);
+    next.splice(to, 0, animId);
+    const curAnimId = previewSteps[stepIdx]?.animId;
+    const curAnimStep = previewSteps[stepIdx]?.animStepIdx;
+    setPreviewAnimIds(next);
+    const newSteps = buildSteps(next);
+    stepsRef.current = newSteps;
+    setPreviewSteps(newSteps);
+    const found = newSteps.findIndex((s) => s.animId === curAnimId && s.animStepIdx === curAnimStep);
+    const targetIdx = found >= 0 ? found : 0;
+    stepIdxRef.current = targetIdx;
+    setStepIdx(targetIdx);
+    if (newSteps[targetIdx]) {
+      iconPosRef.current = newSteps[targetIdx].point;
+      setIconPos(newSteps[targetIdx].point);
+    }
+    if (previewSourceComboId) {
+      const cid = previewSourceComboId;
+      updateData((d) => {
+        const c = d.combos.find((x) => x.id === cid);
+        if (c) c.animationIds = next;
+      });
+    }
   };
 
   // 자동 재생: 처음부터 반복(순서대로 처음부터) 또는 단계 반복(그 단계를 반복 재생)
@@ -2047,20 +2083,59 @@ export default function Editor({
               <aside className="step-list-card">
                 <h4>단계별 진행</h4>
                 <p>각 단계를 클릭하면 아이콘이 해당 위치까지 이동합니다.</p>
-                {previewSteps.map((s, i) => (
-                  <button
-                    key={`${s.animId}-${i}`}
-                    type="button"
-                    className={`step-item ${i === stepIdx ? 'on' : ''} ${i < stepIdx ? 'done' : ''}`}
-                    onClick={() => manualStep(i)}
-                  >
-                    <span className="num">{i < stepIdx ? '✓' : i + 1}</span>
-                    <span>
-                      <b>{s.label.split('·').slice(1).join('·').trim() || s.label}</b>
-                      <span>{data.animations.find((a) => a.id === s.animId)?.name || ''}</span>
-                    </span>
-                  </button>
-                ))}
+                {previewAnimIds.map((aid, gi) => {
+                  const anim = data.animations.find((a) => a.id === aid);
+                  if (!anim) return null;
+                  const animSteps = previewSteps
+                    .map((s, globalIdx) => ({ s, globalIdx }))
+                    .filter((x) => x.s.animId === aid);
+                  return (
+                    <div
+                      key={aid}
+                      className="step-group"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const dragged = dragAnimRef.current;
+                        if (dragged) moveAnimTo(dragged, gi);
+                        dragAnimRef.current = null;
+                      }}
+                    >
+                      <div
+                        className="step-group-head"
+                        draggable
+                        title="드래그해 순서 변경"
+                        onDragStart={(e) => {
+                          dragAnimRef.current = aid;
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => {
+                          dragAnimRef.current = null;
+                        }}
+                      >
+                        <span className="step-group-drag">⠿</span>
+                        <span className="step-group-name">{anim.name}</span>
+                        <span className="step-group-count">{animSteps.length}단계</span>
+                        <button type="button" className="step-group-btn" title="위로 이동" aria-label="위로 이동" disabled={gi === 0} onClick={() => moveAnimTo(aid, gi - 1)}>↑</button>
+                        <button type="button" className="step-group-btn" title="아래로 이동" aria-label="아래로 이동" disabled={gi === previewAnimIds.length - 1} onClick={() => moveAnimTo(aid, gi + 1)}>↓</button>
+                      </div>
+                      {animSteps.map(({ s, globalIdx }) => (
+                        <button
+                          key={`${s.animId}-${globalIdx}`}
+                          type="button"
+                          className={`step-item ${globalIdx === stepIdx ? 'on' : ''} ${globalIdx < stepIdx ? 'done' : ''}`}
+                          onClick={() => manualStep(globalIdx)}
+                        >
+                          <span className="num">{globalIdx < stepIdx ? '✓' : globalIdx + 1}</span>
+                          <span>
+                            <b>{s.label.split('·').slice(1).join('·').trim() || s.label}</b>
+                            <span>{anim.name}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
               </aside>
               <div className="step-controls">
                 <button type="button" className="ctl-btn" onClick={() => manualStep(0)}>처음부터</button>
@@ -2948,7 +3023,7 @@ export default function Editor({
                 {data.combos.map((combo) => (
                   <div className="anim-item combo" key={combo.id}>
                     <div className="head">
-                      <button type="button" className="play" onClick={() => startPreview(combo.animationIds)} title="조합 재생">▶</button>
+                      <button type="button" className="play" onClick={() => startPreview(combo.animationIds, combo.id)} title="조합 재생">▶</button>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <input
                           className="anim-name-input"
