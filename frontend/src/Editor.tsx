@@ -1088,8 +1088,7 @@ export default function Editor({
         ? selectedNodeIds.filter((id) => id !== node.id)
         : [...selectedNodeIds, node.id];
       setSelectedNodeIds(nextIds);
-      // 함께 선택된 노드 사이 연결선도 같이 선택한다
-      setSelectedEdgeIds((prev) => Array.from(new Set([...prev, ...connectingEdgeIdsFor(nextIds)])));
+      // 노드만 선택하고 연결선은 함께 선택하지 않는다 (연결선은 직접 클릭해 선택)
     } else {
       if (!selectedNodeIds.includes(node.id)) setSelectedNodeIds([node.id]);
       setSelectedEdgeIds([]);
@@ -1222,9 +1221,8 @@ export default function Editor({
         .map((n) => n.id);
       const finalIds = shift ? Array.from(new Set([...prevSelection, ...hits])) : hits;
       setSelectedNodeIds(finalIds);
-      // 선택된 노드 사이 연결선도 같이 선택한다
-      const connected = connectingEdgeIdsFor(finalIds);
-      setSelectedEdgeIds(shift ? (prev) => Array.from(new Set([...prev, ...connected])) : connected);
+      // 노드만 선택하고 연결선은 함께 선택하지 않는다 (Shift면 기존 연결선 선택 유지, 아니면 해제)
+      if (!shift) setSelectedEdgeIds([]);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1355,6 +1353,15 @@ export default function Editor({
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         if (!readonly && nodeClipboardRef.current && pasteClipboard()) e.preventDefault();
+        return;
+      }
+      // C: 노드 연결 도구 토글
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'c') {
+        if (readonly || preview) return;
+        e.preventDefault();
+        setConnectMode((v) => !v);
+        setPanMode(false);
+        setPendingSource(null);
         return;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -2366,7 +2373,7 @@ export default function Editor({
             <button type="button" title="아이콘 노드" disabled={!canEdit} onClick={() => addNode('icon')}>★</button>
             <button type="button" title="링크 노드" disabled={!canEdit} onClick={() => addNode('link')}>↗</button>
             <div className="sep" />
-            <button type="button" className={connectMode ? 'on' : ''} title="노드 연결" disabled={!canEdit} onClick={() => { setConnectMode((v) => !v); setPendingSource(null); }}>⬡</button>
+            <button type="button" className={connectMode ? 'on' : ''} title="노드 연결 (C)" disabled={!canEdit} onClick={() => { setConnectMode((v) => !v); setPendingSource(null); }}>⬡</button>
             <button type="button" title="선택 노드 그룹화" disabled={!canEdit || selectedNodes.length < 2} onClick={groupSelected}>▦</button>
             <div className="sep" />
             <button type="button" title="애니메이션 탭" onClick={() => setTab('anim')}>▶</button>
@@ -2869,7 +2876,7 @@ export default function Editor({
                   ? pendingSource
                     ? '연결할 대상 노드를 클릭하세요'
                     : '연결 시작 노드를 클릭하세요'
-                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 격자 이동(Ctrl+드래그 자유) · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소 · Ctrl+C 복사 · Ctrl+V 붙여넣기 · Ctrl+X 잘라내기'}
+                  : '드래그 선택 · Shift 다중선택 · Space+드래그 이동 · 격자 이동(Ctrl+드래그 자유) · 휠 줌인/아웃 · Shift+휠 좌우 이동 · Ctrl+Z 실행취소 · Ctrl+C 복사 · Ctrl+V 붙여넣기 · Ctrl+X 잘라내기 · C 연결 도구'}
               </div>
             </>
           )}
