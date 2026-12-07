@@ -360,13 +360,23 @@ function buildRoute(anim: AnimationDef, data: DiagramData): RouteInfo {
     const aId = anim.path.nodeIds[i - 1];
     const bId = anim.path.nodeIds[i];
     const storedId = anim.path.edgeIds?.[i - 1];
-    const storedEdge = storedId ? data.edges.find((e) => e.id === storedId) : undefined;
-    const edge =
+    const storedRaw = storedId ? data.edges.find((e) => e.id === storedId) : undefined;
+    const storedEdge =
+      storedRaw &&
+      ((storedRaw.source === aId && storedRaw.target === bId) ||
+        (storedRaw.source === bId && storedRaw.target === aId))
+        ? storedRaw
+        : undefined;
+    // 단방향 연결선을 화살표 반대 방향으로 거슬러 올라가지는 않는다:
+    // 저장된 연결선이 이동 방향과 반대인 단방향이면 방향이 맞는 연결선을 우선한다 (양방향/무방향은 어느 쪽도 가능)
+    const storedUsable =
       storedEdge &&
-      ((storedEdge.source === aId && storedEdge.target === bId) ||
-        (storedEdge.source === bId && storedEdge.target === aId))
-        ? storedEdge
-        : connectingEdgeBetween(data, aId, bId);
+      ((storedEdge.source === aId && storedEdge.target === bId) || storedEdge.arrow !== 'one');
+    const edge = storedUsable
+      ? storedEdge
+      : data.edges.find((e) => e.source === aId && e.target === bId) ||
+        storedEdge ||
+        connectingEdgeBetween(data, aId, bId);
     const seg = edge ? edgeSegmentPoints(edge, map, aId, bId, data) : null;
     const useSeg = seg || [centers[i - 1], centers[i]];
     if (points.length === 0) points.push(useSeg[0]);
