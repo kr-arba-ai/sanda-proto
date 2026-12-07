@@ -275,6 +275,9 @@ h1, h2, h3 { letter-spacing: -0.03em; }
 .anim-item .head { display: flex; gap: 11px; align-items: flex-start; }
 .anim-item .play { width: 37px; height: 37px; flex: none; border-radius: 50%; border: 0; background: var(--grad-teal); color: #fff; font-size: 13px; box-shadow: 0 6px 14px rgba(13,148,136,.35); }
 .anim-item b { display: block; font-size: 13.5px; margin-bottom: 3px; }
+.anim-name-input { width: 100%; min-width: 0; border: 1px solid transparent; background: transparent; font-weight: 800; font-size: 13.5px; padding: 3px 6px; border-radius: 8px; outline: none; color: var(--ink); }
+.anim-name-input:hover { border-color: var(--line); }
+.anim-name-input:focus { border-color: var(--primary); background: #fff; box-shadow: 0 0 0 3px var(--primary-soft); }
 .anim-item .sub { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .anim-item.combo { background: #fffbeb; border-color: #fde68a; }
 .anim-fields { display: grid; gap: 8px; margin-top: 11px; }

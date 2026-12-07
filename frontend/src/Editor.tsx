@@ -2779,10 +2779,16 @@ export default function Editor({
                       <div className="head">
                         <button type="button" className="play" disabled={!valid} onClick={() => startPreview([anim.id])} title="개별 재생">▶</button>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <b>
-                            {anim.name}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              className="anim-name-input"
+                              aria-label="애니메이션 이름"
+                              value={anim.name}
+                              disabled={readonly}
+                              onChange={(e) => updateAnim(anim.id, (a) => { a.name = e.target.value; })}
+                            />
                             {!valid && <span className="badge-invalid">참조 오류</span>}
-                          </b>
+                          </div>
                           <span className="sub">
                             {anim.path.kind === 'edge'
                               ? `연결선: ${nodeMap.get(anim.path.nodeIds[0])?.title || '?'} → ${nodeMap.get(anim.path.nodeIds[1])?.title || '?'}`
@@ -2944,7 +2950,21 @@ export default function Editor({
                     <div className="head">
                       <button type="button" className="play" onClick={() => startPreview(combo.animationIds)} title="조합 재생">▶</button>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <b>{combo.name}</b>
+                        <input
+                          className="anim-name-input"
+                          aria-label="조합 이름"
+                          value={combo.name}
+                          disabled={readonly}
+                          onChange={(e) =>
+                            updateData(
+                              (d) => {
+                                const c = d.combos.find((x) => x.id === combo.id);
+                                if (c) c.name = e.target.value;
+                              },
+                              { key: `combo:${combo.id}` },
+                            )
+                          }
+                        />
                         <span className="sub">
                           {combo.mode === 'sequential' ? '순차' : '동시'} · {combo.animationIds.length}개 애니메이션
                         </span>
