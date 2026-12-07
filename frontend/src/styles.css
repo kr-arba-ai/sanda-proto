@@ -290,6 +290,7 @@ html.is-dragging, html.is-dragging * { -webkit-user-select: none !important; use
 .anim-step-chip button:disabled { opacity: .35; cursor: default; }
 .anim-steps-add { display: flex; gap: 7px; align-items: center; }
 .anim-steps-add select { flex: 1; min-width: 0; }
+.preview-banner.add-step-banner { background: rgba(13,148,136,.95); }
 .anim-fields { display: grid; gap: 8px; margin-top: 11px; }
 .anim-fields .row2 { display: grid; grid-template-columns: 1fr 88px; gap: 8px; }
 .speed-group { display: inline-flex; background: #eef1f8; border-radius: 999px; padding: 3px; gap: 2px; }
