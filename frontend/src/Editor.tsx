@@ -465,6 +465,7 @@ export default function Editor({
   const [stepIdx, setStepIdx] = useState(0);
   const [iconPos, setIconPos] = useState<Pt | null>(null);
   const [editIconAnimId, setEditIconAnimId] = useState<string | null>(null);
+  const [editActiveSeg, setEditActiveSeg] = useState<{ animId: string; segIdx: number } | null>(null);
   const [travelDir, setTravelDir] = useState<'forward' | 'backward' | null>(null);
   const [isMoving, setIsMoving] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -1854,6 +1855,7 @@ export default function Editor({
     }
     cancelAnim();
     setEditIconAnimId(null);
+    setEditActiveSeg(null);
     const steps = buildSteps(validIds);
     stepsRef.current = steps;
     setPreviewSteps(steps);
@@ -1883,6 +1885,7 @@ export default function Editor({
     const target = Math.max(0, Math.min(route.centers.length - 1, idx));
     const token = ++animTokenRef.current;
     setEditIconAnimId(animId);
+    setEditActiveSeg(target > 0 ? { animId, segIdx: target - 1 } : null);
     const startCenter = target > 0 ? route.centers[target - 1] : route.centers[0];
     iconPosRef.current = startCenter;
     setIconPos(startCenter);
@@ -1891,6 +1894,7 @@ export default function Editor({
       window.setTimeout(() => {
         if (token !== animTokenRef.current) return;
         setEditIconAnimId(null);
+        setEditActiveSeg(null);
         setIconPos(null);
         iconPosRef.current = null;
       }, 650);
@@ -2902,36 +2906,56 @@ export default function Editor({
                   const anim = data.animations.find((a) => a.id === aid);
                   if (!route || !route.valid || !anim) return null;
                   const isCurrent = preview && currentAnim === aid;
-                  const segs = routeSegmentsByLocation(route.points, data.nodes);
+                  // 지금 지나가는 구간만 강조하고, 나머지는 아주 옅게 표시한다
+                  const activeSegIdx = preview
+                    ? isCurrent && stepIdx > 0 && previewSteps[stepIdx - 1]?.animId === aid
+                      ? previewSteps[stepIdx].animStepIdx - 1
+                      : -1
+                    : editActiveSeg?.animId === aid
+                      ? editActiveSeg.segIdx
+                      : -1;
+                  const segCount = Math.max(0, route.centers.length - 1);
                   return (
                     <g key={aid}>
-                      {segs.outside.map((run, ri) => (
-                        <path
-                          key={`${aid}-out-${ri}`}
-                          d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
-                          fill="none"
-                          stroke="url(#routeGrad)"
-                          strokeWidth={isCurrent ? 3.4 : 2.4}
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                          opacity={preview ? (isCurrent ? 0.55 : 0.18) : 0.2}
-                          className="anim-route"
-                          markerEnd={ri === segs.outside.length - 1 ? 'url(#arrowTealHead)' : undefined}
-                        />
-                      ))}
-                      {segs.inside.map((run, ri) => (
-                        <path
-                          key={`${aid}-in-${ri}`}
-                          d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
-                          fill="none"
-                          stroke="url(#routeGrad)"
-                          strokeWidth={isCurrent ? 2.6 : 1.8}
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                          opacity={preview ? (isCurrent ? 0.14 : 0.06) : 0.09}
-                          className="anim-route"
-                        />
-                      ))}
+                      {Array.from({ length: segCount }, (_, segIdx) => {
+                        const segPts = route.points.slice(route.stepIndices[segIdx], route.stepIndices[segIdx + 1] + 1);
+                        if (segPts.length < 2) return null;
+                        const segs = routeSegmentsByLocation(segPts, data.nodes);
+                        const isActiveSeg = segIdx === activeSegIdx;
+                        const outOpacity = isActiveSeg ? 0.95 : preview ? (isCurrent ? 0.15 : 0.05) : 0.08;
+                        const inOpacity = isActiveSeg ? 0.3 : preview ? (isCurrent ? 0.07 : 0.03) : 0.05;
+                        return (
+                          <g key={`${aid}-seg-${segIdx}`}>
+                            {segs.outside.map((run, ri) => (
+                              <path
+                                key={`${aid}-out-${segIdx}-${ri}`}
+                                d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
+                                fill="none"
+                                stroke="url(#routeGrad)"
+                                strokeWidth={isActiveSeg ? 3.4 : 1.7}
+                                strokeLinejoin="round"
+                                strokeLinecap="round"
+                                opacity={outOpacity}
+                                className="anim-route"
+                                markerEnd={isActiveSeg && ri === segs.outside.length - 1 ? 'url(#arrowTealHead)' : undefined}
+                              />
+                            ))}
+                            {segs.inside.map((run, ri) => (
+                              <path
+                                key={`${aid}-in-${segIdx}-${ri}`}
+                                d={run.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
+                                fill="none"
+                                stroke="url(#routeGrad)"
+                                strokeWidth={isActiveSeg ? 2.6 : 1.3}
+                                strokeLinejoin="round"
+                                strokeLinecap="round"
+                                opacity={inOpacity}
+                                className="anim-route"
+                              />
+                            ))}
+                          </g>
+                        );
+                      })}
                     </g>
                   );
                 })}
