@@ -8,6 +8,23 @@ draw.io처럼 노드를 연결해 그리고, 아이콘 애니메이션으로 흐
 - 작업 이력: `WORKLOG.md`
 - 초기 HTML 목업: `mockup/index.html`
 
+## 스크린샷
+
+시드 계정 `user1`의 예제 작업공간 "프로토타입 실험실"로 찍은 화면입니다.
+
+**편집기**
+
+<img src="docs/screenshots/editor.png" alt="로그인·주문 흐름 예제 템플릿을 연 편집기: 노드, 그룹, 연결선 라벨, 속성 패널" width="900">
+
+**모든 기능을 담은 테스트 문서**
+
+<img src="docs/screenshots/editor-all-features.png" alt="기본 노드, 연결 방향, 그룹과 겹침, 애니메이션 예제를 한 캔버스에 둔 종합 테스트 문서" width="900">
+
+**문서 목록**
+
+<img src="docs/screenshots/documents.png" alt="프로토타입 실험실 작업공간의 문서 목록" width="900">
+
+
 ## 실행 방법
 
 필요 도구: Rust(cargo), Node.js(npm)
