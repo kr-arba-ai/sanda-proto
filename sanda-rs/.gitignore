@@ -1,0 +1,6 @@
+/target/
+*.db-*
+*.db.run
+*.db.log
+# 화면을 묶은 결과물. cargo run 만으로 켜지도록 함께 올린다.
+!/dist/

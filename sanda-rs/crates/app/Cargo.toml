@@ -1,0 +1,23 @@
+[package]
+name = "sanda-app"
+version.workspace = true
+edition.workspace = true
+description = "산다 화면: 브라우저에서 도는 편집기와 재생기 (WebAssembly)"
+
+[dependencies]
+sanda-core = { path = "../core" }
+sanda-wire = { path = "../wire" }
+leptos = { version = "0.8", features = ["csr"] }
+serde = "1"
+serde_json = "1"
+gif = { version = "0.13", default-features = false, features = ["std", "color_quant"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent", "CloseEvent", "console", "CssStyleDeclaration",
+    "DataTransfer", "DomRect", "DragEvent", "Element", "Event", "File", "FileList", "FocusEvent", "Headers", "HashChangeEvent", "BeforeUnloadEvent", "DataTransferItemList", "HtmlAnchorElement",
+    "HtmlCanvasElement", "HtmlElement", "HtmlImageElement", "HtmlInputElement", "HtmlSelectElement", "ScrollLogicalPosition", "HtmlTextAreaElement", "ImageData",
+    "InputEvent", "KeyboardEvent", "Location", "MediaQueryList", "MessageEvent", "MouseEvent", "Navigator", "PointerEvent",
+    "Request", "RequestInit", "Response", "ScrollIntoViewOptions", "Storage", "SvgsvgElement", "Url", "WebSocket", "WheelEvent", "Window",
+] }

@@ -1,0 +1,8 @@
+[package]
+name = "sanda-wire"
+version.workspace = true
+edition.workspace = true
+description = "서버와 화면이 주고받는 메시지"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

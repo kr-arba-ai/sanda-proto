@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/core", "crates/wire", "crates/app", "crates/server", "crates/xtask"]
+default-members = ["crates/server"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+
+# 브라우저용 빌드: 파일 하나로 배포하므로 크기를 줄인다.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

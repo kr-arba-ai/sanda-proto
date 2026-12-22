@@ -1,0 +1,5 @@
+[package]
+name = "sanda-core"
+version.workspace = true
+edition.workspace = true
+description = "산다의 엔진: 문서 모델, 스크립트, 자동 배치, 선 경로, 재생 계획, SVG"

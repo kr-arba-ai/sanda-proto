@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+description = "화면을 wasm으로 빌드해 dist/sanda.html 하나로 묶는다"
+
+[dependencies]
+sanda-core = { path = "../core" }
+wasm-bindgen-cli-support = "=0.2.130"
+base64 = "0.22"
+flate2 = "1"
